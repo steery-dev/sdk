@@ -1931,7 +1931,8 @@ pub struct LiveState {
     /// results that the harness did not yet give the agent.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub jobs: u32,
-    /// The model it runs on.
+    /// The model it runs on: the conversation's own, never a helper's (PROTOCOL.md §4.2
+    /// `models`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// The thinking level.

@@ -903,6 +903,13 @@ where the harness says it.
   `refused`, with the line of the harness, for a list that it cannot read (its person must
   sign in first). The runtime keeps the last list.
 
+A conversation's model is the model that a turn continues it on. A helper that the harness
+runs beside the conversation (a sub-agent, a model that sketches for it) runs on a model that
+is never the conversation's. Each `model` that a driver says of a conversation is its own:
+a `model` event, a sample's `model` and a LiveState's `model` (§4.3). Mid-turn, the runtime
+takes a model that `models` does not list as a helper's, and reads the conversation's model
+from its next witness.
+
 **`start`** starts nothing: it answers a launch plan. The runtime made the `folder` of the
 turn before it asks `start`. The runtime also does these steps:
 

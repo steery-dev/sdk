@@ -108,9 +108,18 @@ checkout of that commit of `main`:
 ```
 
 It tags the commit `v<version>` and pushes the tag. It records the release on Steery's
-`sdk-releases` train: `build` as it starts, then `shipped`, or `failed` with the step that
-stopped it. Steery's `release-of-commit` reads that train to say which release first carries a
-commit. It needs `steery` signed in to the `steery-dev` workspace.
+`sdk-releases` with `steery weaves call --address resource/sdk-releases --action <action>
+--arguments <json>`:
+
+| Action | When | Arguments |
+| --- | --- | --- |
+| `build` | as the script starts | `{"release": "v<version>", "source": "<commit's GitHub URL>"}` |
+| `shipped` | once the tag is pushed | `{"version": "v<version>", "commit": "<commit's GitHub URL>"}` |
+| `failed` | if the script stops first | `{"release": "v<version>", "reason": "<the step that stopped it>"}` |
+
+Steery's `release-of-commit` reads the history of `version` and `commit`, which only `shipped`
+writes, to say which release first carries a commit. It needs `steery` signed in to the
+`steery-dev` workspace.
 
 ## Licence
 

@@ -23,17 +23,25 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 fi
 
 # The train records `build` as this script starts, then `shipped`, or `failed` if it stops first.
+# `build` and `failed` take the release as `release`; `shipped` takes `version` and `commit`.
 record() {
-  "$steery" --workspace steery-dev rows act --address resource/sdk-releases \
-    --action "$1" --params "$2" "${@:3}" >/dev/null
+  "$steery" --workspace steery-dev weaves call --address resource/sdk-releases \
+    --action "$1" --arguments "$2" "${@:3}" >/dev/null
 }
-release="{\"version\":\"$tag\",\"commit\":\"https://github.com/steery-dev/sdk/commit/$commit\"}"
-record build "$release"
+# A UUIDv7, the id `weaves call` takes: the same id again reads the act and acts nothing.
+uuid7() {
+  local ms hex
+  ms=$(printf '%012x' $(($(date +%s) * 1000)))
+  hex=$(od -An -N10 -tx1 /dev/urandom | tr -d ' \n')
+  printf '%s-%s-7%s-%x%s-%s\n' "${ms:0:8}" "${ms:8:4}" "${hex:0:3}" $((8 + (0x${hex:3:1} & 3))) "${hex:4:3}" "${hex:7:12}"
+}
+commit_url=https://github.com/steery-dev/sdk/commit/$commit
+record build "{\"release\":\"$tag\",\"source\":\"$commit_url\"}"
 step=tagging tagged=0 shipped=0
 # A tag that never reached origin is deleted, so the same version can be released again.
 trap 'code=$?; if [[ $code -ne 0 && $shipped -eq 0 ]]; then
   [[ $tagged -eq 0 ]] || git tag -d "$tag" >/dev/null || true
-  record failed "{\"version\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
+  record failed "{\"release\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
 fi' EXIT
 
 git tag -a "$tag" -m "steery-sdk ${tag#v}" "$commit"
@@ -41,10 +49,12 @@ tagged=1
 step="pushing the tag"
 git push --quiet origin "refs/tags/$tag"
 shipped=1
-record shipped "$release" --id "shipped-$tag" \
+shipment="{\"version\":\"$tag\",\"commit\":\"$commit_url\"}"
+id=$(uuid7)
+record shipped "$shipment" --id "$id" \
   --words "Pushed [its tag](https://github.com/steery-dev/sdk/tree/$tag)" || {
   echo "release.sh: $tag is pushed, but sdk-releases did not record it. Record it with:" >&2
-  echo "  steery --workspace steery-dev rows act --address resource/sdk-releases --action shipped --id shipped-$tag --params '$release'" >&2
+  echo "  steery --workspace steery-dev weaves call --address resource/sdk-releases --action shipped --id $id --arguments '$shipment'" >&2
   exit 1
 }
 echo "release.sh: released and recorded $tag"

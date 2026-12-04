@@ -147,6 +147,13 @@ pub struct Setup {
     /// again. Version 15 ([`crate::ASK`]): empty for a driver that picked an older version.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ask: Vec<String>,
+    /// Whether sessions started outside Steery should be tracked via global harness
+    /// configuration (skill, MCP entry, hooks, plugin). Default `false`: drivers that
+    /// support per-launch injection leave global harness files untouched and inject Steery
+    /// only on turns Steery starts. Version 20 ([`crate::TRACK_EXTERNAL`]): omitted for a
+    /// driver that picked an older version.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub track_external: bool,
 }
 
 /// The harness that the driver found here, and the entries that configure it.

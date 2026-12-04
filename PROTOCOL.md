@@ -4,7 +4,7 @@ This document is the one contract between Steery's runtime (`steery`) and every 
 and **adapter**. It is also the contract between the control of the runtime and a remote
 host (§6). It is published under MIT in [steery-dev/sdk](https://github.com/steery-dev/sdk)
 with `steery-sdk`, the Rust crate that implements it. It is also published with the JSON
-Schema [`schema/protocol-v19.json`](schema/protocol-v19.json), which holds every shape below.
+Schema [`schema/protocol-v20.json`](schema/protocol-v20.json), which holds every shape below.
 Steery's own drivers ([steery-dev/drivers](https://github.com/steery-dev/drivers)) and
 adapters ([steery-dev/adapters](https://github.com/steery-dev/adapters)) are programs like
 any other. The runtime knows no program by its id, and every program is added in the same
@@ -375,7 +375,7 @@ A driver answers the methods of its levels. A method that its facts rule out is 
 
 | Method | Params | Result |
 |---|---|---|
-| `setup/plan` | `{mcp_url, skill, hook, door, release, timeout, trusts?, ask?}` | `{found?: Found, refused?, entries: [Entry], notes: [string], install?: {argv, about}, needs?: [Need]}` (`needs`: version 5; `ask`: version 15) |
+| `setup/plan` | `{mcp_url, skill, hook, door, release, timeout, trusts?, ask?, track_external?}` | `{found?: Found, refused?, entries: [Entry], notes: [string], install?: {argv, about}, needs?: [Need]}` (`needs`: version 5; `ask`: version 15; `track_external`: version 20) |
 | `sessions/list` | `{seen_since?, transcripts: [path], after?}` | `{sessions: [Session], excluded: [string], complete, cursor?, after?, gone?: [string]}` |
 | `sessions/locate` | `{external_id}` | `{session: Session}`; refused `not-found` |
 | `sessions/read` | `{external_id, sub_agent?, cursor?, tail?}` | `{cursor, events: [Event], more, reset, whole, after?}`; refused `not-found`, `refused` |
@@ -427,6 +427,11 @@ sends the payload of the harness as it got it. `env` is `{}` for a door moment.
   that its person trusted. A driver whose harness asks for this trust plans each of these
   folders, and the folders under them, as trusted, as its person would. `trusts` is absent
   on a person's own computer, where nothing is trusted for them.
+- `track_external?` (version 20): whether the person opted in to tracking sessions started
+  outside Steery. Default false: a driver that picked 20 keeps global harness files untouched
+  where its harness supports per-launch injection, and injects Steery only on turns Steery
+  starts. Where true, the driver plans global entries so manual sessions are tracked too. The
+  runtime omits `track_external` for a driver that picked 19 or older.
 
 It answers these:
 
@@ -1779,12 +1784,15 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 19. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 20. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. Thus any change to a shape, a method, a word or a meaning gets a new protocol
 number. It is never an extension of this version. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`).
 
+- **Version 20** is version 19 with opt-in tracking for sessions started outside Steery (§4.1):
+  `setup/plan`'s `track_external`. Nothing else changed. A driver that picked 19 or older
+  receives no `track_external`.
 - **Version 19** is version 18 with a failed call's own words (§4.1): `call_ended`'s
   `error`. Nothing else changed. A driver that picked 18 or older says none, and the runtime
   reads the call's `tool` words.

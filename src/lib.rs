@@ -46,9 +46,13 @@ use tokio::sync::mpsc;
 ///   the hooks `sub_agent_end` and `compacting`, a moment's `forked_from`).
 /// - 18 is 17 with when a harness last signed in (`models`' `signed_in_at`).
 /// - 19 is 18 with a failed call's own words (`call_ended`'s `error`).
+/// - 20 is 19 with opt-in tracking for sessions started outside Steery (`setup/plan`'s
+///   `track_external`).
 ///
 /// A program answers with the newest of these that the runtime offers.
-pub const PROTOCOLS: &[u32] = &[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+pub const PROTOCOLS: &[u32] = &[
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.
@@ -109,6 +113,11 @@ pub const SIGNED_IN_AT: u32 = 18;
 /// driver that picked an older version says none, and the runtime reads the call's `tool`
 /// words.
 pub const CALL_ERROR: u32 = 19;
+
+/// The first version in which `setup/plan` carries `track_external`: whether sessions started
+/// outside Steery are tracked via global harness configuration (PROTOCOL.md §4.1). A driver
+/// that picked an older version receives no `track_external`.
+pub const TRACK_EXTERNAL: u32 = 20;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.

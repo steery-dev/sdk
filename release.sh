@@ -36,12 +36,24 @@ uuid7() {
   printf '%s-%s-7%s-%x%s-%s\n' "${ms:0:8}" "${ms:8:4}" "${hex:0:3}" $((8 + (0x${hex:3:1} & 3))) "${hex:4:3}" "${hex:7:12}"
 }
 commit_url=https://github.com/steery-dev/sdk/commit/$commit
-record build "{\"release\":\"$tag\",\"source\":\"$commit_url\"}"
+# Use Weave 3.0's `release`/`source` inputs once program-releases moves; keep Weave 2's
+# `version`/`commit` inputs while the resource has not moved yet.
+is_w3=0
+"$steery" --workspace steery-dev instances get --address resource/sdk-releases >/dev/null 2>&1 && is_w3=1
+if [[ $is_w3 -eq 1 ]]; then
+  record build "{\"release\":\"$tag\",\"source\":\"$commit_url\"}"
+else
+  record build "{\"version\":\"$tag\",\"commit\":\"$commit_url\"}"
+fi
 step=tagging tagged=0 shipped=0
 # A tag that never reached origin is deleted, so the same version can be released again.
 trap 'code=$?; if [[ $code -ne 0 && $shipped -eq 0 ]]; then
   [[ $tagged -eq 0 ]] || git tag -d "$tag" >/dev/null || true
-  record failed "{\"release\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
+  if [[ $is_w3 -eq 1 ]]; then
+    record failed "{\"release\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
+  else
+    record failed "{\"version\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
+  fi
 fi' EXIT
 
 git tag -a "$tag" -m "steery-sdk ${tag#v}" "$commit"

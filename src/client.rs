@@ -505,6 +505,7 @@ mod tests {
                     minimum: None,
                     sign_in: None,
                     knowing: "It has no conversations.".into(),
+                    taste: None,
                     lines: wire::Lines::Agent,
                     hosted: Default::default(),
                     transcript: None,

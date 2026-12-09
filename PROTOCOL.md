@@ -4,7 +4,7 @@ This document is the one contract between Steery's runtime (`steery`) and every 
 and **adapter**. It is also the contract between the control of the runtime and a remote
 host (§6). It is published under MIT in [steery-dev/sdk](https://github.com/steery-dev/sdk)
 with `steery-sdk`, the Rust crate that implements it. It is also published with the JSON
-Schema [`schema/protocol-v20.json`](schema/protocol-v20.json), which holds every shape below.
+Schema [`schema/protocol-v21.json`](schema/protocol-v21.json), which holds every shape below.
 Steery's own drivers ([steery-dev/drivers](https://github.com/steery-dev/drivers)) and
 adapters ([steery-dev/adapters](https://github.com/steery-dev/adapters)) are programs like
 any other. The runtime knows no program by its id, and every program is added in the same
@@ -136,6 +136,7 @@ from nothing else. These surfaces are its apps, its web pages and its cards.
    "minimum": {"release": "18.4.12", "update": "omp update"},
    "sign_in": "run /login",
    "knowing": "…how an agent in this harness learns its conversation's id…",
+   "taste": "…how an agent works best in this harness…",
    "transcript": "…one line on how its transcript file reads…",
    "identity": {"executables": ["omp"], "package": "@oh-my-pi"},
    "setup": {"skill": "prompt", "cuts_tool_text": false},
@@ -157,6 +158,7 @@ from nothing else. These surfaces are its apps, its web pages and its cards.
 | `minimum?` | `{release, update?}`: the oldest harness release that the driver speaks to, and the command that updates the harness. The runtime compares it with the `found.release` of `setup/plan`, and says the line itself. |
 | `sign_in?` | What a person does to log in to the harness's own account. The person reads it on their phone and does it at the machine. It completes "{harness} is not logged in on {machine}: …". It is a command that they run in a terminal there, ``run `claude auth login` in a terminal``. It is never a command only inside the harness's own window. |
 | `knowing` | How an agent in this harness learns the id of its conversation. Steery's skill carries it. |
+| `taste?` | How an agent works best in this harness, in a few short rules: at most 2,000 characters. Steery's skill says it after Steery's own taste, the same words in every session of the harness, so a model's cache keeps them. Absent: none (version 21). |
 | `lines?` | Who writes the lines of its sessions. `agent`: the agent, which Steery's skill and hooks tell how. `harness`: the harness writes them itself, so Steery tells its agent nothing about these lines. Absent: `agent` (version 9). |
 | `hosted?` | The operations of Steery's catalog that the harness hosts as tools of its own, each by the name of its tool: `{"cards.put": "card", "sessions.describe": "describe"}`. Steery's skill and hooks name each one so. They name every other operation as Steery spells it. Absent: none (version 9). |
 | `transcript?` | One line on how the transcript file of the harness reads, for a reader that gets one. Absent: the harness keeps no transcript file, and a carry refuses. |
@@ -1784,12 +1786,14 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 20. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 21. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. Thus any change to a shape, a method, a word or a meaning gets a new protocol
 number. It is never an extension of this version. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`).
 
+- **Version 21** is version 20 with a harness's own taste (§3.1): `taste`. Nothing else
+  changed. A driver that picked 20 or older says none (`steery_sdk::serve` drops it).
 - **Version 20** is version 19 with opt-in tracking for sessions started outside Steery (§4.1):
   `setup/plan`'s `track_external`. Nothing else changed. A driver that picked 19 or older
   receives no `track_external`.

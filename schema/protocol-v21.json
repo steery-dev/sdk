@@ -2170,6 +2170,10 @@
           "description": "The action that signs a person in: `run /login`.",
           "type": "string"
         },
+        "taste": {
+          "description": "How an agent works best in this harness, in a few short rules (version 21,\n[`crate::TASTE`]). Steery's skill says it after Steery's own taste, the same words in\nevery session of the harness. Absent: none.",
+          "type": "string"
+        },
         "transcript": {
           "description": "One line on how to read its transcript file. Absent: the harness keeps no transcript\nfile.",
           "type": "string"
@@ -6943,7 +6947,7 @@
       "type": "object"
     }
   },
-  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v20.json",
+  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v21.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
@@ -7607,6 +7611,6 @@
       "$ref": "#/$defs/Way"
     }
   ],
-  "description": "Every shape of the Steery program protocol, version 20 (PROTOCOL.md), and the release manifest programs are published by.",
+  "description": "Every shape of the Steery program protocol, version 21 (PROTOCOL.md), and the release manifest programs are published by.",
   "title": "Protocol"
 }

@@ -89,9 +89,17 @@ impl Initialized {
 
     /// The answer as the runtime of its `protocol` reads it. Before version 17
     /// ([`crate::WORDS`]), a harness says `reads_skills: bool` in place of `skill`: true for
-    /// a skill that the harness itself reads (`listed`, `prompt`).
+    /// a skill that the harness itself reads (`listed`, `prompt`). Before version 21
+    /// ([`crate::TASTE`]), a harness says no `taste`.
     pub fn said(&self) -> Result<serde_json::Value, serde_json::Error> {
         let mut said = serde_json::to_value(self)?;
+        if self.protocol < crate::TASTE
+            && let Some(harness) = said
+                .get_mut("harness")
+                .and_then(serde_json::Value::as_object_mut)
+        {
+            harness.remove("taste");
+        }
         if self.protocol < crate::WORDS
             && let Some(harness) = &self.harness
             && let Some(setup) = said
@@ -177,6 +185,9 @@ impl Machine {
 }
 
 impl HarnessInfo {
+    /// The longest `taste`, in characters.
+    pub const TASTE_MAX: usize = 2000;
+
     fn check(&self) -> Result<(), String> {
         let mut named = self.levels.clone();
         named.sort();
@@ -195,6 +206,14 @@ impl HarnessInfo {
         }
         if self.identity.executables.iter().all(String::is_empty) {
             return Err("the driver names no executable".into());
+        }
+        if let Some(taste) = &self.taste
+            && (taste.trim().is_empty() || taste.chars().count() > Self::TASTE_MAX)
+        {
+            return Err(format!(
+                "the driver's `taste` is empty or longer than {} characters",
+                Self::TASTE_MAX
+            ));
         }
         let mut events: Vec<&str> = self.hooks.iter().map(|hook| hook.event.as_str()).collect();
         events.sort_unstable();
@@ -379,6 +398,11 @@ pub struct HarnessInfo {
     pub sign_in: Option<String>,
     /// How an agent in this harness learns its conversation's id.
     pub knowing: String,
+    /// How an agent works best in this harness, in a few short rules (version 21,
+    /// [`crate::TASTE`]). Steery's skill says it after Steery's own taste, the same words in
+    /// every session of the harness. Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taste: Option<String>,
     /// Who writes the lines of its sessions (version 9). Absent: the agent writes them, and
     /// Steery's skill and hooks tell the agent how.
     #[serde(default, skip_serializing_if = "Lines::is_agent")]

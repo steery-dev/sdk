@@ -48,10 +48,11 @@ use tokio::sync::mpsc;
 /// - 19 is 18 with a failed call's own words (`call_ended`'s `error`).
 /// - 20 is 19 with opt-in tracking for sessions started outside Steery (`setup/plan`'s
 ///   `track_external`).
+/// - 21 is 20 with a harness's own taste (a harness's `taste`).
 ///
 /// A program answers with the newest of these that the runtime offers.
 pub const PROTOCOLS: &[u32] = &[
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
 ];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
@@ -118,6 +119,11 @@ pub const CALL_ERROR: u32 = 19;
 /// outside Steery are tracked via global harness configuration (PROTOCOL.md §4.1). A driver
 /// that picked an older version receives no `track_external`.
 pub const TRACK_EXTERNAL: u32 = 20;
+
+/// The first version in which a harness can say `taste`: how an agent works best in it, which
+/// Steery's skill says after Steery's own taste (PROTOCOL.md §3.1). A driver that picked an
+/// older version says none ([`wire::Initialized::said`] drops it).
+pub const TASTE: u32 = 21;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.

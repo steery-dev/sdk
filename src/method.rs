@@ -106,6 +106,8 @@ requests! {
     Idle, IDLE = "idle": harness::Held => harness::Sampled, seconds(20), [];
     /// The models that the harness runs on this machine (§4.2).
     Models, MODELS = "models": wire::Empty => harness::Models, seconds(30), [NO_BINARY, REFUSED];
+    /// What the accounts of the harness have left (§4.2).
+    Quota, QUOTA = "quota": wire::Empty => harness::Quota, seconds(30), [NO_BINARY, REFUSED] since 22;
     /// The launch plan of a turn (§4.2).
     Start, START = "start": harness::Start => harness::Launch, seconds(10),
         [NOT_FOUND, NO_PLACE, MODEL_MISSING, SELECTION_UNSUPPORTED, NO_BINARY, START_FAILED];
@@ -224,6 +226,10 @@ requests! {
     HostCall, HOST_CALL = "host/call": host::Call => Value, seconds(5), [NO_ANSWER, OFFLINE];
     /// A connection on the host (§6.4).
     HostDial, HOST_DIAL = "host/dial": host::Dial => wire::Empty, seconds(30), [NO_DOOR, REFUSED];
+    /// The load of the host now (§6.5). A `serve` that does not know it answers -32601 (unknown
+    /// method). Its `since` has no meaning on the host channel, whose own version is
+    /// `host/hello`'s: it only gates [`crate::client::Client::ask`].
+    HostStatus, HOST_STATUS = "host/status": wire::Empty => host::HostStatus, seconds(30), [] since 22;
 }
 
 /// How long control waits for a `host/call` that carries the request named `name`: the

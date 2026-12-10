@@ -1,10 +1,10 @@
-# The program protocol, version 18
+# The program protocol, version 22
 
 This document is the one contract between Steery's runtime (`steery`) and every **driver**
 and **adapter**. It is also the contract between the control of the runtime and a remote
 host (§6). It is published under MIT in [steery-dev/sdk](https://github.com/steery-dev/sdk)
 with `steery-sdk`, the Rust crate that implements it. It is also published with the JSON
-Schema [`schema/protocol-v21.json`](schema/protocol-v21.json), which holds every shape below.
+Schema [`schema/protocol-v22.json`](schema/protocol-v22.json), which holds every shape below.
 Steery's own drivers ([steery-dev/drivers](https://github.com/steery-dev/drivers)) and
 adapters ([steery-dev/adapters](https://github.com/steery-dev/adapters)) are programs like
 any other. The runtime knows no program by its id, and every program is added in the same
@@ -826,6 +826,7 @@ An empty Answer says nothing. `hook/answer` turns it into what the harness reads
 | `held` | `{external_id}` | a Holder, or `{look: {transcripts, strays, beyond?}}` | none |
 | `idle` | `{external_id}` | `{sample?: Sample}` | none |
 | `models` | `{}` | `{models: [Model], unlisted?: {thinking}, watch: [path], signed_in?: bool, signed_in_at?: time}` | `no-binary`, `refused` |
+| `quota` | `{}` | `{groups: [QuotaGroup]}` (version 22) | `no-binary`, `refused` |
 | `start` | `{act, external_id?, cwd, folder, worktree, model?, thinking?, reads, bare?}` | `{argv, env, cwd, stdin: "words" \| "none" \| "held", inbox}` | `not-found`, `no-place`, `model-missing`, `selection-unsupported`, `no-binary`, `start-failed` |
 | `turn/read` | `{turn, stream: "stdout" \| "stderr", line, delivery?}` | `{named?, took?, ended?: {state, error?}, refused?, events: [Event], title?}` | none |
 | `stop` | `{external_id, holder, say?}` | `{stopped, proof?}` | `not-stopped`, `other-turn` |
@@ -909,6 +910,30 @@ where the harness says it.
 - The driver refuses `no-binary` for a harness that is not on this machine. It refuses
   `refused`, with the line of the harness, for a list that it cannot read (its person must
   sign in first). The runtime keeps the last list.
+
+**`quota`** (version 22) says what the accounts of the harness have left. The runtime sends
+it only to a driver that picked 22 or newer. A **QuotaGroup** is `{group, models, account?,
+state, windows, retry_at?}`. It names one allowance of one account:
+
+- `group` is the name that the vendor gives the allowance (`gemini`, `3p`).
+- `models` are the ids of the models that spend this group, as `models` lists them.
+- `account?` is the lowercase hex SHA-256 of `steery-quota:` and the vendor's own
+  non-secret id of the account. It is never a token, an email or the raw id. It is absent
+  where the harness names no account.
+- `state` is `available`, `low`, `exhausted` or `signed_out`. `signed_out` says that the
+  harness is not signed in to the account, so no quota is known.
+- `windows` are the allowances that the vendor counts: `[{id, left_pct, resets_at?}]`. `id`
+  is the span as the vendor counts it (`5h`, `weekly`). `left_pct` is what is left, from 0
+  to 100. `resets_at?` is when the allowance is full again. The headroom of a group is the
+  least `left_pct` of its windows. `windows` is empty where the driver sees no count.
+- `retry_at?` is when the group takes work again, where the vendor refused for quota
+  (`exhausted`).
+
+A driver takes quota only from the command of its harness or from a refusal that the harness
+already showed. It reads no credential for it. A driver that sees no count and no refusal
+answers `available` with no `windows`. The driver refuses `no-binary` for a harness that is
+not on this machine. It refuses `refused`, with the line of the harness, for a count that it
+cannot read.
 
 A conversation's model is the model that a turn continues it on. A helper that the harness
 runs beside the conversation (a sub-agent, a model that sketches for it) runs on a model that
@@ -1603,6 +1628,20 @@ loopback port or a unix socket on the host.
   both sides ended their writing, or when one side reset it. A connection whose far end
   fails is reset.
 
+### 6.5 Status
+
+| Method | Params | Result |
+|---|---|---|
+| `host/status` | `{}` | `{cpu_pct, memory_pct, disk_pct, disk_free_gb, memory_free_mb, cores, strained}` (version 22) |
+
+`serve` measures the load of its own host when it answers. `cpu_pct`, `memory_pct` and
+`disk_pct` are what is in use, from 0 to 100. `disk_free_gb` is in gigabytes,
+`memory_free_mb` is in megabytes, and `cores` is the number of logical processors.
+`strained` is true where `serve` reads the host as short of processor, memory or disk now.
+A `serve` that does not know `host/status` answers JSON-RPC -32601 (unknown method), and
+control then reads no load for that host. Control does not check the version of the channel
+before it asks.
+
 ## 7. Publishing and adding a program
 
 All programs are published and added in the same way, Steery's own programs too. A program
@@ -1766,7 +1805,7 @@ The plugin door (§4.4) also speaks `other-turn`. The door adds two words of its
 | Method | Answer within |
 |---|---|
 | `initialize`, `shutdown`, `host/hello` | 10 s |
-| `setup/plan`, `models`, `sessions/list`, `mcp/list` | 30 s |
+| `setup/plan`, `models`, `quota`, `sessions/list`, `mcp/list` | 30 s |
 | `sessions/read`, `sessions/fold`, `sessions/locate`, `hook/read`, `hook/answer`, `held`, `start`, `turn/read`, `terminal`, `reader`, `reader/read`, `receipt/mark` | 10 s |
 | `idle`, `receipt/find` | 20 s |
 | `say`, `pick` | 10 s |
@@ -1777,7 +1816,7 @@ The plugin door (§4.4) also speaks `other-turn`. The door adds two words of its
 | `hosts/ensure`, `hosts/start`, `hosts/archive`, `hosts/put` | 300 s |
 | other `hosts/*`, `stream/write` | 60 s |
 | `stream/close` | 10 s |
-| `host/fs/*`, `host/programs`, `host/dial`, `host/ping` | 30 s |
+| `host/fs/*`, `host/programs`, `host/status`, `host/dial`, `host/ping` | 30 s |
 | `host/call` | the bound of the method that it carries, plus 5 s |
 
 Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies to a door
@@ -1786,12 +1825,15 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 21. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 22. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. Thus any change to a shape, a method, a word or a meaning gets a new protocol
 number. It is never an extension of this version. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`).
 
+- **Version 22** is version 21 with `host/status` (§6.5) and `quota` (§4.2). Nothing else
+  changed. A driver that picked 21 or older is never asked `quota`. A `serve` that does not
+  know `host/status` answers -32601 (§6.5).
 - **Version 21** is version 20 with a harness's own taste (§3.1): `taste`. Nothing else
   changed. A driver that picked 20 or older says none (`steery_sdk::serve` drops it).
 - **Version 20** is version 19 with opt-in tracking for sessions started outside Steery (§4.1):

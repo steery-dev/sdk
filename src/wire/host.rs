@@ -204,6 +204,28 @@ pub struct Programs {
     pub missing: Vec<Missing>,
 }
 
+/// What `host/status` answers (version 22, [`crate::HOST_STATUS`]): the load of the host
+/// now, measured on the host. The parameters are [`super::Empty`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct HostStatus {
+    /// The processor in use, from 0 to 100.
+    pub cpu_pct: u8,
+    /// The memory in use, from 0 to 100.
+    pub memory_pct: u8,
+    /// The disk in use, from 0 to 100.
+    pub disk_pct: u8,
+    /// The space that is free on that disk, in gigabytes.
+    pub disk_free_gb: u32,
+    /// The memory that is free, in megabytes.
+    pub memory_free_mb: u32,
+    /// The number of logical processors.
+    pub cores: u16,
+    /// `serve` reads the host as short of processor, memory or disk now.
+    pub strained: bool,
+}
+
 /// A program of the host that `serve` cannot start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

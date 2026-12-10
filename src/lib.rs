@@ -49,10 +49,12 @@ use tokio::sync::mpsc;
 /// - 20 is 19 with opt-in tracking for sessions started outside Steery (`setup/plan`'s
 ///   `track_external`).
 /// - 21 is 20 with a harness's own taste (a harness's `taste`).
+/// - 22 is 21 with the load of a host and the quota of a harness's account (`host/status`,
+///   `quota`).
 ///
 /// A program answers with the newest of these that the runtime offers.
 pub const PROTOCOLS: &[u32] = &[
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
 ];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
@@ -124,6 +126,16 @@ pub const TRACK_EXTERNAL: u32 = 20;
 /// Steery's skill says after Steery's own taste (PROTOCOL.md §3.1). A driver that picked an
 /// older version says none ([`wire::Initialized::said`] drops it).
 pub const TASTE: u32 = 21;
+
+/// The first version in which a driver answers `quota`: what the accounts of its harness have
+/// left (PROTOCOL.md §4.2). The runtime sends it only to a driver that picked this version
+/// or a newer one ([`client::Client::ask`] does not send it to an older pick).
+pub const QUOTA: u32 = 22;
+
+/// The first version in which `steery host serve` answers `host/status`: the load of its host
+/// (PROTOCOL.md §6.5). A `serve` that does not know it answers -32601, and control then reads
+/// no load for that host: control does not check this version before it asks.
+pub const HOST_STATUS: u32 = 22;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.

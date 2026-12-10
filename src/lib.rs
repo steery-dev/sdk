@@ -133,8 +133,8 @@ pub const TASTE: u32 = 21;
 pub const QUOTA: u32 = 22;
 
 /// The first version in which `steery host serve` answers `host/status`: the load of its host
-/// (PROTOCOL.md §6.5). Control sends it only to a `serve` that picked this version or a newer
-/// one.
+/// (PROTOCOL.md §6.5). A `serve` that does not know it answers -32601, and control then reads
+/// no load for that host: control does not check this version before it asks.
 pub const HOST_STATUS: u32 = 22;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in

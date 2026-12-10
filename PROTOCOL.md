@@ -1638,7 +1638,9 @@ loopback port or a unix socket on the host.
 `disk_pct` are what is in use, from 0 to 100. `disk_free_gb` is in gigabytes,
 `memory_free_mb` is in megabytes, and `cores` is the number of logical processors.
 `strained` is true where `serve` reads the host as short of processor, memory or disk now.
-Control sends `host/status` only to a `serve` that picked 22 or newer.
+A `serve` that does not know `host/status` answers JSON-RPC -32601 (unknown method), and
+control then reads no load for that host. Control does not check the version of the channel
+before it asks.
 
 ## 7. Publishing and adding a program
 
@@ -1830,8 +1832,8 @@ speaks, and the program picks one. The major version of `steery-sdk` is the prot
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`).
 
 - **Version 22** is version 21 with `host/status` (§6.5) and `quota` (§4.2). Nothing else
-  changed. A driver that picked 21 or older is never asked `quota`, and a `serve` that picked
-  21 or older is never asked `host/status`.
+  changed. A driver that picked 21 or older is never asked `quota`. A `serve` that does not
+  know `host/status` answers -32601 (§6.5).
 - **Version 21** is version 20 with a harness's own taste (§3.1): `taste`. Nothing else
   changed. A driver that picked 20 or older says none (`steery_sdk::serve` drops it).
 - **Version 20** is version 19 with opt-in tracking for sessions started outside Steery (§4.1):

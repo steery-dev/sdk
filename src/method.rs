@@ -226,7 +226,9 @@ requests! {
     HostCall, HOST_CALL = "host/call": host::Call => Value, seconds(5), [NO_ANSWER, OFFLINE];
     /// A connection on the host (§6.4).
     HostDial, HOST_DIAL = "host/dial": host::Dial => wire::Empty, seconds(30), [NO_DOOR, REFUSED];
-    /// The load of the host now (§6.5).
+    /// The load of the host now (§6.5). A `serve` that does not know it answers -32601 (unknown
+    /// method). Its `since` has no meaning on the host channel, whose own version is
+    /// `host/hello`'s: it only gates [`crate::client::Client::ask`].
     HostStatus, HOST_STATUS = "host/status": wire::Empty => host::HostStatus, seconds(30), [] since 22;
 }
 

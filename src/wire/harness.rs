@@ -1396,6 +1396,72 @@ pub struct Model {
     pub cost: Option<f64>,
 }
 
+/// `quota`: what the accounts of the harness have left (version 22, [`crate::QUOTA`]). Its
+/// parameters are [`super::Empty`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Quota {
+    /// One entry for each quota group that the driver can say. Empty: the driver can say
+    /// none.
+    pub groups: Vec<QuotaGroup>,
+}
+
+/// Models that spend one allowance of one account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct QuotaGroup {
+    /// The name of the group, as the vendor names the allowance (`gemini`, `3p`).
+    pub group: String,
+    /// The ids of the models that spend this group, as `models` lists them.
+    pub models: Vec<String>,
+    /// The account: the lowercase hex SHA-256 of `steery-quota:` and the vendor's own
+    /// non-secret id of the account. Never a token, an email or the raw id. Absent where the
+    /// harness names no account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// What the account can do now.
+    pub state: QuotaState,
+    /// The allowances that the vendor counts, each with what is left. The headroom of the
+    /// group is the least `left_pct` of its windows. Empty where the driver sees no count.
+    pub windows: Vec<QuotaWindow>,
+    /// When the group takes work again, where the vendor refused for quota
+    /// (`exhausted`). Milliseconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<u64>,
+}
+
+/// What an account can do now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum QuotaState {
+    /// It takes work.
+    Available,
+    /// It takes work, and one of its windows is nearly used up.
+    Low,
+    /// The vendor refused for quota.
+    Exhausted,
+    /// The harness is not signed in to the account, so no quota is known.
+    SignedOut,
+}
+
+/// One allowance of a group, counted over a span of time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct QuotaWindow {
+    /// The span, as the vendor counts it: `5h`, `weekly`.
+    pub id: String,
+    /// What is left of the allowance, from 0 to 100.
+    pub left_pct: u8,
+    /// When the allowance is full again. Milliseconds since 1970. Absent where the harness
+    /// does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
+}
+
 /// `mcp/list` (protocol 4): whose MCP servers to list. Absent `cwd`: the person's own
 /// servers, which every conversation loads. Present: the servers that a conversation loads
 /// when it starts in that folder.

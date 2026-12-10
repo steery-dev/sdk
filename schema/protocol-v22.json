@@ -2735,6 +2735,66 @@
       ],
       "type": "object"
     },
+    "HostStatus": {
+      "additionalProperties": false,
+      "description": "What `host/status` answers (version 22, [`crate::HOST_STATUS`]): the load of the host\nnow, measured on the host. The parameters are [`super::Empty`].",
+      "properties": {
+        "cores": {
+          "description": "The number of logical processors.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cpu_pct": {
+          "description": "The processor in use, from 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_free_gb": {
+          "description": "The space that is free on that disk, in gigabytes.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "disk_pct": {
+          "description": "The disk in use, from 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_free_mb": {
+          "description": "The memory that is free, in megabytes.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memory_pct": {
+          "description": "The memory in use, from 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "strained": {
+          "description": "`serve` reads the host as short of processor, memory or disk now.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cpu_pct",
+        "memory_pct",
+        "disk_pct",
+        "disk_free_gb",
+        "memory_free_mb",
+        "cores",
+        "strained"
+      ],
+      "type": "object"
+    },
     "HostWelcome": {
       "additionalProperties": false,
       "description": "The answer to `host/hello`: what `serve` is.",
@@ -5120,6 +5180,121 @@
       ],
       "type": "object"
     },
+    "Quota": {
+      "additionalProperties": false,
+      "description": "`quota`: what the accounts of the harness have left (version 22, [`crate::QUOTA`]). Its\nparameters are [`super::Empty`].",
+      "properties": {
+        "groups": {
+          "description": "One entry for each quota group that the driver can say. Empty: the driver can say\nnone.",
+          "items": {
+            "$ref": "#/$defs/QuotaGroup"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    },
+    "QuotaGroup": {
+      "additionalProperties": false,
+      "description": "Models that spend one allowance of one account.",
+      "properties": {
+        "account": {
+          "description": "The account: the lowercase hex SHA-256 of `steery-quota:` and the vendor's own\nnon-secret id of the account. Never a token, an email or the raw id. Absent where the\nharness names no account.",
+          "type": "string"
+        },
+        "group": {
+          "description": "The name of the group, as the vendor names the allowance (`gemini`, `3p`).",
+          "type": "string"
+        },
+        "models": {
+          "description": "The ids of the models that spend this group, as `models` lists them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "retry_at": {
+          "description": "When the group takes work again, where the vendor refused for quota\n(`exhausted`). Milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/QuotaState",
+          "description": "What the account can do now."
+        },
+        "windows": {
+          "description": "The allowances that the vendor counts, each with what is left. The headroom of the\ngroup is the least `left_pct` of its windows. Empty where the driver sees no count.",
+          "items": {
+            "$ref": "#/$defs/QuotaWindow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "group",
+        "models",
+        "state",
+        "windows"
+      ],
+      "type": "object"
+    },
+    "QuotaState": {
+      "description": "What an account can do now.",
+      "oneOf": [
+        {
+          "const": "available",
+          "description": "It takes work.",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "description": "It takes work, and one of its windows is nearly used up.",
+          "type": "string"
+        },
+        {
+          "const": "exhausted",
+          "description": "The vendor refused for quota.",
+          "type": "string"
+        },
+        {
+          "const": "signed_out",
+          "description": "The harness is not signed in to the account, so no quota is known.",
+          "type": "string"
+        }
+      ]
+    },
+    "QuotaWindow": {
+      "additionalProperties": false,
+      "description": "One allowance of a group, counted over a span of time.",
+      "properties": {
+        "id": {
+          "description": "The span, as the vendor counts it: `5h`, `weekly`.",
+          "type": "string"
+        },
+        "left_pct": {
+          "description": "What is left of the allowance, from 0 to 100.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resets_at": {
+          "description": "When the allowance is full again. Milliseconds since 1970. Absent where the harness\ndoes not say.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "left_pct"
+      ],
+      "type": "object"
+    },
     "Reach": {
       "anyOf": [
         {
@@ -6947,7 +7122,7 @@
       "type": "object"
     }
   },
-  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v21.json",
+  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v22.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
@@ -7191,6 +7366,9 @@
       "$ref": "#/$defs/HostHello"
     },
     {
+      "$ref": "#/$defs/HostStatus"
+    },
+    {
       "$ref": "#/$defs/HostWelcome"
     },
     {
@@ -7416,6 +7594,18 @@
       "$ref": "#/$defs/Question"
     },
     {
+      "$ref": "#/$defs/Quota"
+    },
+    {
+      "$ref": "#/$defs/QuotaGroup"
+    },
+    {
+      "$ref": "#/$defs/QuotaState"
+    },
+    {
+      "$ref": "#/$defs/QuotaWindow"
+    },
+    {
       "$ref": "#/$defs/Reach"
     },
     {
@@ -7611,6 +7801,6 @@
       "$ref": "#/$defs/Way"
     }
   ],
-  "description": "Every shape of the Steery program protocol, version 21 (PROTOCOL.md), and the release manifest programs are published by.",
+  "description": "Every shape of the Steery program protocol, version 22 (PROTOCOL.md), and the release manifest programs are published by.",
   "title": "Protocol"
 }

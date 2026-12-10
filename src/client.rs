@@ -479,6 +479,50 @@ mod tests {
                 gone: Vec::new(),
             }
         }
+
+        /// The quota that it says.
+        fn quota() -> wire::harness::Quota {
+            use wire::harness::{Quota, QuotaGroup, QuotaState, QuotaWindow};
+            Quota {
+                groups: vec![
+                    QuotaGroup {
+                        group: "gemini".into(),
+                        models: vec!["gemini-3-pro".into()],
+                        account: Some("ab".repeat(32)),
+                        state: QuotaState::Low,
+                        windows: vec![
+                            QuotaWindow {
+                                id: "5h".into(),
+                                left_pct: 12,
+                                resets_at: Some(1_790_000_000_000),
+                            },
+                            QuotaWindow {
+                                id: "weekly".into(),
+                                left_pct: 64,
+                                resets_at: None,
+                            },
+                        ],
+                        retry_at: None,
+                    },
+                    QuotaGroup {
+                        group: "3p".into(),
+                        models: vec!["claude-opus".into()],
+                        account: None,
+                        state: QuotaState::Exhausted,
+                        windows: Vec::new(),
+                        retry_at: Some(1_790_000_600_000),
+                    },
+                    QuotaGroup {
+                        group: "local".into(),
+                        models: Vec::new(),
+                        account: None,
+                        state: QuotaState::SignedOut,
+                        windows: Vec::new(),
+                        retry_at: None,
+                    },
+                ],
+            }
+        }
     }
 
     impl crate::Program for Lister {
@@ -544,6 +588,12 @@ mod tests {
         }
 
         async fn call(&self, method: &str, params: Value) -> Result<Value, crate::Error> {
+            // The test reads this log: what a program was asked, in order.
+            eprintln!("asked {method}");
+            if method == method::QUOTA {
+                let _: wire::Empty = crate::params(params)?;
+                return crate::result(Self::quota());
+            }
             if method == method::SESSIONS_LIST {
                 let asked: wire::harness::List = crate::params(params)?;
                 let whole = Self::conversations(self.listed.fetch_add(1, Ordering::SeqCst));
@@ -761,5 +811,113 @@ mod tests {
         let refused = none.initialize(&offer(vec![2])).await;
         assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
         none.shutdown().await.unwrap();
+    }
+
+    /// A driver is asked `quota` only if it picked 22 or newer. The client does not send it
+    /// to a pick of 21 or older, and the driver's own log shows that it never arrived. With
+    /// 22 it is answered, as the same shape in each direction: a state in snake case, a
+    /// field that is absent in place of `null`, and no field that the protocol does not name.
+    #[tokio::test]
+    async fn a_driver_that_picked_21_or_older_is_never_asked_quota() {
+        if std::env::var_os(PROGRAM).is_some() {
+            let served = crate::serve(|_notifier| Lister::default()).await;
+            std::process::exit(i32::from(served.is_err()));
+        }
+        let offer = |protocol: Vec<u32>| wire::InitializeParams {
+            protocol,
+            runtime: wire::Runtime {
+                release: "7.0.0".into(),
+                os: "linux".into(),
+                arch: "x86_64".into(),
+            },
+            home: "/home/a".into(),
+            config: "/home/a/.config/steery".into(),
+            settings: Default::default(),
+        };
+        let dir = std::env::temp_dir().join(format!("steery-sdk-quota-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Offered 22: the pick is 22. Offered 21 and older: the pick is 21, or 3.
+        for (offered, picked) in [(vec![3, 21, 22], 22), (vec![3, 21], 21), (vec![3], 3)] {
+            let sent = picked >= crate::QUOTA;
+            let log = dir.join(format!("{picked}.log"));
+            let program = std::env::current_exe().unwrap();
+            let this = "client::tests::a_driver_that_picked_21_or_older_is_never_asked_quota";
+            let client = Client::spawn(
+                Path::new("env"),
+                &[
+                    format!("{PROGRAM}=1"),
+                    program.display().to_string(),
+                    "--exact".into(),
+                    this.into(),
+                    "--nocapture".into(),
+                ],
+                Some(&log),
+            )
+            .await
+            .unwrap();
+            let initialized = client.initialize(&offer(offered)).await.unwrap();
+            assert_eq!(initialized.protocol, picked);
+
+            let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
+            let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
+            if sent {
+                assert_eq!(quota.unwrap(), Lister::quota());
+                // The Lister has no `host/status`: it is sent, and it is not found.
+                assert!(
+                    matches!(host_status, Err(CallError::Unknown)),
+                    "{host_status:?}"
+                );
+                let raw = client
+                    .call(method::QUOTA, json!({}), Duration::from_secs(30))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    raw,
+                    json!({"groups": [
+                        {
+                            "group": "gemini",
+                            "models": ["gemini-3-pro"],
+                            "account": "ab".repeat(32),
+                            "state": "low",
+                            "windows": [
+                                {"id": "5h", "left_pct": 12, "resets_at": 1_790_000_000_000_u64},
+                                {"id": "weekly", "left_pct": 64},
+                            ],
+                        },
+                        {
+                            "group": "3p",
+                            "models": ["claude-opus"],
+                            "state": "exhausted",
+                            "windows": [],
+                            "retry_at": 1_790_000_600_000_u64,
+                        },
+                        {"group": "local", "models": [], "state": "signed_out", "windows": []},
+                    ]})
+                );
+                for bad in [json!({"all": true}), json!({"groups": []})] {
+                    let refused = client
+                        .call(method::QUOTA, bad, Duration::from_secs(30))
+                        .await;
+                    assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
+                }
+            } else {
+                assert!(matches!(quota, Err(CallError::Unknown)), "{quota:?}");
+                assert!(
+                    matches!(host_status, Err(CallError::Unknown)),
+                    "{host_status:?}"
+                );
+            }
+            // A request that this version has is sent: the log is read.
+            client
+                .ask::<method::SessionsList>(&wire::harness::List::default())
+                .await
+                .unwrap();
+            client.shutdown().await.unwrap();
+            let seen = std::fs::read_to_string(&log).unwrap();
+            assert!(seen.contains("asked sessions/list"), "{seen}");
+            assert_eq!(seen.contains("asked quota"), sent, "{seen}");
+            assert_eq!(seen.contains("asked host/status"), sent, "{seen}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

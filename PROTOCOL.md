@@ -614,6 +614,10 @@ after `cursor`:
 
 - `cursor` is opaque, and it survives a restart of either side. It points between whole
   records. A record that its newline did not end yet stays for the next read.
+- `cursor` also survives a new release of its driver. A driver puts the format of its
+  cursors in each cursor, and refuses a cursor of another format with code `-32602`. A
+  release that changes its cursors, or what its events say of records that it already read,
+  changes that format. The runtime then reads the conversation again from its beginning.
 - `tail` (bytes) reads only the newest records within that many bytes of the end. It gives
   a look at where a conversation stands. Its `cursor` continues from the end.
 - `more`: events remain past this answer. The runtime reads again from `cursor`.

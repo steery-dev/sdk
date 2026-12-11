@@ -4054,6 +4054,13 @@
           "description": "Its provider, as the harness spells it.",
           "type": "string"
         },
+        "runs": {
+          "description": "Where the model is an alias, the models that it runs, each in the harness's own word\nfor that model or its family (`opusplan`: `opus` and `sonnet`). Empty: it runs itself.\nEmpty from a driver that picked a version older than 23 ([`crate::MODEL_RUNS`]).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "thinking": {
           "default": [],
           "description": "The thinking levels it takes, in the harness's own words.",
@@ -7122,7 +7129,7 @@
       "type": "object"
     }
   },
-  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v22.json",
+  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v23.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
@@ -7801,6 +7808,6 @@
       "$ref": "#/$defs/Way"
     }
   ],
-  "description": "Every shape of the Steery program protocol, version 22 (PROTOCOL.md), and the release manifest programs are published by.",
+  "description": "Every shape of the Steery program protocol, version 23 (PROTOCOL.md), and the release manifest programs are published by.",
   "title": "Protocol"
 }

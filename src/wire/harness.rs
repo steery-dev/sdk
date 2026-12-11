@@ -1394,6 +1394,11 @@ pub struct Model {
     /// US dollars per million input tokens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
+    /// Where the model is an alias, the models that it runs, each in the harness's own word
+    /// for that model or its family (`opusplan`: `opus` and `sonnet`). Empty: it runs itself.
+    /// Empty from a driver that picked a version older than 23 ([`crate::MODEL_RUNS`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
 }
 
 /// `quota`: what the accounts of the harness have left (version 22, [`crate::QUOTA`]). Its

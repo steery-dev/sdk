@@ -51,10 +51,11 @@ use tokio::sync::mpsc;
 /// - 21 is 20 with a harness's own taste (a harness's `taste`).
 /// - 22 is 21 with the load of a host and the quota of a harness's account (`host/status`,
 ///   `quota`).
+/// - 23 is 22 with what an alias runs (a model's `runs`).
 ///
 /// A program answers with the newest of these that the runtime offers.
 pub const PROTOCOLS: &[u32] = &[
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
 ];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
@@ -136,6 +137,11 @@ pub const QUOTA: u32 = 22;
 /// (PROTOCOL.md §6.5). A `serve` that does not know it answers -32601, and control then reads
 /// no load for that host: control does not check this version before it asks.
 pub const HOST_STATUS: u32 = 22;
+
+/// The first version in which a model that `models` lists can say `runs`: the models that an
+/// alias runs (PROTOCOL.md §4.2). A driver that picked an older version says none, whose
+/// `Model` rejects the whole list for it, and the runtime reads each model as running itself.
+pub const MODEL_RUNS: u32 = 23;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.

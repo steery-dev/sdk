@@ -233,7 +233,6 @@ impl Client {
             self.reader.abort();
             return status;
         }
-        #[cfg(unix)]
         if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
             // SAFETY: a signal to the child this client started and has not reaped.
             unsafe { libc::kill(pid, libc::SIGTERM) };

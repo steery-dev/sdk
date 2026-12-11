@@ -20,13 +20,14 @@ use std::ffi::CString;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 #[cfg(target_os = "macos")]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Output};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::pipe;
@@ -86,7 +87,7 @@ pub struct Command {
     stdio: [Option<Stdio>; 3],
     group: Option<libc::pid_t>,
     session: bool,
-    keep: Vec<RawFd>,
+    keep: Vec<OwnedFd>,
     kill_on_drop: bool,
 }
 
@@ -186,10 +187,10 @@ impl Command {
         self
     }
 
-    /// The program gets `fd` too, under the same number. It must not be close-on-exec where
-    /// Rust's start is used, and stays open in this process.
-    pub fn keep(&mut self, fd: BorrowedFd<'_>) -> &mut Self {
-        self.keep.push(fd.as_raw_fd());
+    /// The program gets `fd` too, under the same number. The command owns it, so this
+    /// process's copy closes once the command is dropped.
+    pub fn keep(&mut self, fd: OwnedFd) -> &mut Self {
+        self.keep.push(fd);
         self
     }
 
@@ -322,23 +323,38 @@ impl Command {
             None => std::env::var_os("PATH"),
         }
         .unwrap_or_else(|| OsString::from("/usr/bin:/bin"));
-        std::env::split_paths(&path)
-            .map(|folder| folder.join(program))
-            .find(|candidate| {
-                let executable = c_string(candidate.as_os_str().as_bytes().to_vec())
-                    // SAFETY: a NUL-terminated path that lives through the call.
-                    .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 });
-                executable && candidate.is_file()
-            })
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("{} is not on the PATH", self.program.to_string_lossy()),
-                )
-            })
+        // As `execvp` finds it: in the folder the program starts in, for a relative entry.
+        let mut denied = false;
+        for folder in std::env::split_paths(&path) {
+            let folder = match &self.dir {
+                Some(dir) if folder.is_relative() => dir.join(folder),
+                _ => folder,
+            };
+            let candidate = folder.join(program);
+            if !candidate.is_file() {
+                continue;
+            }
+            let named = c_string(candidate.as_os_str().as_bytes().to_vec())?;
+            // SAFETY: a NUL-terminated path that lives through the call.
+            if unsafe { libc::access(named.as_ptr(), libc::X_OK) } == 0 {
+                return Ok(candidate);
+            }
+            denied = true;
+        }
+        Err(io::Error::from_raw_os_error(if denied {
+            libc::EACCES
+        } else {
+            libc::ENOENT
+        }))
     }
 
     fn start(&self, input: Io, output: Io, exec: bool) -> io::Result<Started> {
+        if self.session && self.group.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a program that leads its own session leads its own group too: set one of them",
+            ));
+        }
         reap_orphans();
         imp::start(self, self.ios(input, output), exec)
     }
@@ -462,10 +478,12 @@ mod imp {
         Ok(copy)
     }
 
-    /// Whether `fd` is open in this process.
-    fn open(fd: RawFd) -> bool {
+    /// Whether `fd` is open in this process and passed on at a start: never one of this
+    /// process's own close-on-exec descriptors that took a closed standard number.
+    fn inheritable(fd: RawFd) -> bool {
         // SAFETY: a flag read; a closed descriptor answers EBADF.
-        unsafe { libc::fcntl(fd, libc::F_GETFD) != -1 }
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+        flags != -1 && flags & libc::FD_CLOEXEC == 0
     }
 
     pub(super) fn start(command: &Command, ios: [&Io; 3], exec: bool) -> io::Result<Started> {
@@ -524,15 +542,18 @@ mod imp {
                         target,
                     ))?,
                     // This process's own, or a descriptor already at its number: kept where
-                    // it is open, closed in the program where it is closed here.
-                    (Io::Inherit | Io::Fd(_), None) if open(target) => checked(
+                    // this process passes it on, closed in the program otherwise.
+                    (Io::Inherit | Io::Fd(_), None) if inheritable(target) => checked(
                         posix_spawn_file_actions_addinherit_np(&mut actions.0, target),
                     )?,
                     _ => {}
                 }
             }
-            for &fd in &command.keep {
-                checked(posix_spawn_file_actions_addinherit_np(&mut actions.0, fd))?;
+            for fd in &command.keep {
+                checked(posix_spawn_file_actions_addinherit_np(
+                    &mut actions.0,
+                    fd.as_raw_fd(),
+                ))?;
             }
             if let Some(dir) = &dir {
                 checked(posix_spawn_file_actions_addchdir_np(
@@ -639,7 +660,7 @@ mod imp {
         }
         if command.session || !command.keep.is_empty() {
             let session = command.session;
-            let keep = command.keep.clone();
+            let keep: Vec<RawFd> = command.keep.iter().map(AsRawFd::as_raw_fd).collect();
             // SAFETY: `setsid` and `fcntl` are async-signal-safe, and touch only the child.
             unsafe {
                 run.pre_exec(move || {
@@ -705,7 +726,7 @@ fn kill(pid: libc::pid_t) -> io::Result<()> {
     // SAFETY: a signal to a child this process started and has not reaped.
     if unsafe { libc::kill(pid, libc::SIGKILL) } == -1 {
         let error = io::Error::last_os_error();
-        // Ended already, not reaped yet.
+        // ESRCH: another wait reaped it, so it ended.
         if error.raw_os_error() != Some(libc::ESRCH) {
             return Err(error);
         }
@@ -713,14 +734,55 @@ fn kill(pid: libc::pid_t) -> io::Result<()> {
     Ok(())
 }
 
-/// A child dropped before it was reaped: killed where it is to be, and reaped now or later.
+/// A child dropped before it was reaped: killed where it is to be, and reaped now or once it
+/// ended.
 fn orphaned(pid: libc::pid_t, kill_on_drop: bool) {
     if kill_on_drop {
         let _ = kill(pid);
     }
     if matches!(reaped(pid, false), Ok(None)) {
         ORPHANS.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        reap_later();
     }
+}
+
+/// Whether a task reaps the orphans as each SIGCHLD comes.
+static REAPING: AtomicBool = AtomicBool::new(false);
+
+/// Reap the orphans as they end, on a task of the runtime this runs in. Outside one, each
+/// start and each look at a child reaps them.
+fn reap_later() {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    if REAPING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    runtime.spawn(async {
+        let mut children = signal(SignalKind::child()).ok();
+        loop {
+            reap_orphans();
+            if no_orphans() {
+                REAPING.store(false, Ordering::Release);
+                // An orphan that came after the look, and found this task still reaping.
+                if no_orphans() || REAPING.swap(true, Ordering::AcqRel) {
+                    return;
+                }
+                continue;
+            }
+            let heard = match children.as_mut() {
+                Some(children) => children.recv().await.is_some(),
+                None => false,
+            };
+            if !heard {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        }
+    });
+}
+
+fn no_orphans() -> bool {
+    ORPHANS.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 
 /// A started program that a thread waits for.
@@ -745,6 +807,7 @@ impl Child {
         if let Some(status) = self.status {
             return Ok(status);
         }
+        reap_orphans();
         let status = reaped(self.pid, true)?.expect("a blocking wait gives a status");
         self.status = Some(status);
         Ok(status)
@@ -753,6 +816,7 @@ impl Child {
     /// Its status once it ended, without waiting.
     pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         if self.status.is_none() {
+            reap_orphans();
             self.status = reaped(self.pid, false)?;
         }
         Ok(self.status)
@@ -919,9 +983,6 @@ impl Drop for AsyncChild {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(target_os = "macos")]
-    use std::os::fd::AsFd;
-
     use super::*;
 
     /// Whether descriptor `fd` is open in a shell that the command starts.
@@ -949,10 +1010,9 @@ mod tests {
         let (read, _write) =
             unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
         assert_eq!(sees(&mut Command::new("sh"), read.as_raw_fd()), "closed");
-        assert_eq!(
-            sees(Command::new("sh").keep(read.as_fd()), read.as_raw_fd()),
-            "open"
-        );
+        let kept = read.try_clone().unwrap();
+        let number = kept.as_raw_fd();
+        assert_eq!(sees(Command::new("sh").keep(kept), number), "open");
         let out = std::process::Command::new("sh")
             .args([
                 "-c",
@@ -987,7 +1047,7 @@ mod tests {
         let missing = Command::new("no-such-program-anywhere")
             .output()
             .unwrap_err();
-        assert_eq!(missing.kind(), io::ErrorKind::NotFound, "{missing}");
+        assert_eq!(missing.raw_os_error(), Some(libc::ENOENT), "{missing}");
 
         let removed = Command::new("sh")
             .args(["-c", "echo \"${HOME:-none}\""])
@@ -1007,6 +1067,12 @@ mod tests {
         let said = String::from_utf8(out.stdout).unwrap();
         let fields: Vec<&str> = said.split_whitespace().collect();
         assert_eq!(fields[0], fields[1], "it leads its group: {said}");
+        let both = Command::new("true")
+            .process_group(0)
+            .session()
+            .spawn()
+            .unwrap_err();
+        assert_eq!(both.kind(), io::ErrorKind::InvalidInput, "{both}");
 
         let mut child = Command::new("sleep").arg("5").session().spawn().unwrap();
         // SAFETY: plain reads of a child's ids.
@@ -1044,7 +1110,8 @@ mod tests {
         assert_eq!(sleeping.id(), None);
     }
 
-    /// A child dropped while it runs is killed where it is to be, and reaped: no zombie.
+    /// A child dropped while it runs is killed where it is to be, and reaped as it ends with
+    /// nothing else started or waited for: no zombie.
     #[tokio::test]
     async fn a_dropped_child_is_reaped() {
         let child = Command::new("sleep")
@@ -1054,14 +1121,14 @@ mod tests {
             .unwrap();
         let pid = child.pid;
         drop(child);
+        // SAFETY: a signal 0 asks only whether `pid` is still a process, a zombie too.
+        let alive = || unsafe { libc::kill(pid, 0) } == 0;
         for _ in 0..200 {
-            reap_orphans();
-            if !ORPHANS.lock().unwrap().contains(&pid) {
+            if !alive() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        // SAFETY: a signal 0 asks only whether `pid` is still a process, a zombie too.
-        assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "reaped");
+        assert!(!alive(), "reaped");
     }
 }

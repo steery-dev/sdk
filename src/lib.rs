@@ -10,12 +10,16 @@
 //!
 //! [`client::Client`] is the side of the runtime. [`wire`] holds each shape that the two
 //! sides read. [`refusal`] holds the only words that a program can refuse with. [`release`]
-//! holds the manifest that publishes a release of programs.
+//! holds the manifest that publishes a release of programs. [`start`] starts a program with
+//! the descriptors that it is given and no other, as the client starts each program.
 
+#[cfg(unix)]
 pub mod client;
 mod frame;
 pub mod listing;
 pub mod release;
+#[cfg(unix)]
+pub mod start;
 pub mod wire;
 
 use std::collections::{HashMap, VecDeque};

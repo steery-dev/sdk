@@ -2,16 +2,16 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::start::{AsyncChild, Command, Stdio};
 use crate::{INVALID_CODE, REFUSED_CODE, UNKNOWN_CODE, frame, method, wire};
 
 /// How long a program has after `shutdown` and its closed standard input before SIGTERM,
@@ -62,8 +62,8 @@ type Pending = Arc<Mutex<Option<HashMap<String, Vec<Waiter>>>>>;
 /// A running program.
 pub struct Client {
     /// Locked only to kill it, or to wait for it once it is shut down.
-    child: Mutex<Child>,
-    stdin: tokio::sync::Mutex<Option<ChildStdin>>,
+    child: Mutex<AsyncChild>,
+    stdin: tokio::sync::Mutex<Option<pipe::Sender>>,
     pending: Pending,
     notifications: Mutex<Option<mpsc::UnboundedReceiver<Notification>>>,
     next: AtomicU64,
@@ -89,13 +89,15 @@ impl Client {
             ),
             None => Stdio::inherit(),
         };
-        let mut child = tokio::process::Command::new(command)
+        // It gets its own input, output and error, and no other descriptor of this process's
+        // (`start`).
+        let mut child = Command::new(command)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(stderr)
             .kill_on_drop(true)
-            .spawn()?;
+            .spawn_async()?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(std::io::Error::other("the program's stdio is not piped"));
         };
@@ -231,7 +233,6 @@ impl Client {
             self.reader.abort();
             return status;
         }
-        #[cfg(unix)]
         if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
             // SAFETY: a signal to the child this client started and has not reaped.
             unsafe { libc::kill(pid, libc::SIGTERM) };
@@ -294,7 +295,11 @@ impl Drop for Torn<'_> {
 
 /// Read the program's output until it ends: answers to their waiters, notifications to
 /// their channel. A line that is no JSON, or over 16 MiB, is skipped.
-async fn read(stdout: ChildStdout, pending: Pending, notify: mpsc::UnboundedSender<Notification>) {
+async fn read(
+    stdout: pipe::Receiver,
+    pending: Pending,
+    notify: mpsc::UnboundedSender<Notification>,
+) {
     let mut stdout = BufReader::new(stdout);
     let mut line = Vec::new();
     while let Ok(Some(read)) = frame::next(&mut stdout, &mut line).await {

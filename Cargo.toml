@@ -2,7 +2,7 @@
 name = "steery-sdk"
 # The SDK's own version, not Steery's: a program's Cargo.lock records it, so it moves only
 # when this crate's API does. Its major is the protocol it speaks (PROTOCOL.md).
-version = "23.0.0"
+version = "23.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -29,11 +29,12 @@ required-features = ["schema"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["io-util", "io-std", "macros", "process", "rt", "sync", "time"] }
+# `net` and `signal`: a started program's pipes, and the SIGCHLD that says it ended (`start`).
+tokio = { version = "1", features = ["io-util", "io-std", "macros", "net", "rt", "signal", "sync", "time"] }
 schemars = { version = "1", optional = true }
 
-# The client's SIGTERM to a program still running after `shutdown` (PROTOCOL.md §2):
-# tokio's own kill is SIGKILL.
+# Starting a program (`start`), and the client's SIGTERM to a program still running after
+# `shutdown` (PROTOCOL.md §2): a kill is SIGKILL.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

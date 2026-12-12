@@ -1,21 +1,21 @@
 {
   "$defs": {
     "Access": {
-      "description": "Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]). Only the\nharness knows which of its providers is which, so its driver says it.",
+      "description": "Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]): how the\nroad relates to the company that made the model. Exactly one value fits each road. Only\nthe harness knows which of its providers is which, so its driver says it.",
       "oneOf": [
         {
           "const": "maker",
-          "description": "The model's maker's own service, on the person's plan or key with that maker:\nAnthropic's for Claude, OpenAI's for GPT.",
+          "description": "The maker's own service, on the person's own plan or key with that maker: Anthropic's\nfor Claude, OpenAI's for GPT, Google's for Gemini. Google Vertex AI and Antigravity\nare Google's own services, so they are this for a model that Google made.",
           "type": "string"
         },
         {
           "const": "configured",
-          "description": "A provider that the person defined, or gave an address of their own, in the harness's\nown configuration: a company's gateway, a local proxy.",
+          "description": "An endpoint that the person named themselves in the harness's own configuration,\nwhich is no service of another company: their own gateway, a local proxy.",
           "type": "string"
         },
         {
           "const": "third_party",
-          "description": "A service of another company that the harness reaches the model through: GitHub\nCopilot, Google Vertex AI or Antigravity, Amazon Bedrock, OpenRouter, Cursor.",
+          "description": "A service of another company that resells or routes the model: GitHub Copilot,\nCursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or\nAntigravity for a model that Google did not make. Such a service at an address that\nthe person configured is still this.",
           "type": "string"
         }
       ]
@@ -4063,7 +4063,7 @@
               "$ref": "#/$defs/Access"
             }
           ],
-          "description": "Whose road the harness reaches the model by, as the harness's own configuration says\nit. Absent where the driver cannot tell, and from a driver that picked a version older\nthan 24 ([`crate::MODEL_ACCESS`])."
+          "description": "Whose road the harness reaches the model by, as the harness's own configuration says\nit. Absent where the driver cannot tell, which the server reads as no own access, and\nfrom a driver that picked a version older than 24 ([`crate::MODEL_ACCESS`])."
         },
         "cost": {
           "description": "US dollars per million input tokens.",

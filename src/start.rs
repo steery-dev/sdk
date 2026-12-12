@@ -223,6 +223,10 @@ impl Command {
     /// and signals enabled.
     pub fn spawn_async(&mut self) -> io::Result<AsyncChild> {
         let started = self.start(Io::Inherit, Io::Inherit, false)?;
+        self.async_child(started)
+    }
+
+    fn async_child(&self, started: Started) -> io::Result<AsyncChild> {
         let [stdin, stdout, stderr] = started.stdio;
         // Owned at once, so a refused pipe below leaves no child running unowned.
         let mut child = AsyncChild {
@@ -250,6 +254,19 @@ impl Command {
     /// process's where they are not set.
     pub fn status(&mut self) -> io::Result<ExitStatus> {
         self.spawn()?.wait()
+    }
+
+    /// [`Command::output`] for a task to await: its standard input is `/dev/null` and its
+    /// output and error are piped where they are not set. A task that stops awaiting it drops
+    /// the child, which [`Command::kill_on_drop`] kills.
+    pub async fn output_async(&mut self) -> io::Result<Output> {
+        let started = self.start(Io::Null, Io::Piped, false)?;
+        self.async_child(started)?.wait_with_output().await
+    }
+
+    /// [`Command::status`] for a task to await.
+    pub async fn status_async(&mut self) -> io::Result<ExitStatus> {
+        self.spawn_async()?.wait().await
     }
 
     /// Replace this process with the program, which keeps this process's pid. It returns
@@ -1108,6 +1125,17 @@ mod tests {
         assert!(sleeping.try_wait().unwrap().is_none());
         sleeping.kill().await.unwrap();
         assert_eq!(sleeping.id(), None);
+
+        let out = Command::new("sh")
+            .args(["-c", "echo out; echo err >&2; exit 2"])
+            .output_async()
+            .await
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), "out\n");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), "err\n");
+        let status = Command::new("true").status_async().await.unwrap();
+        assert!(status.success());
     }
 
     /// A child dropped while it runs is killed where it is to be, and reaped as it ends with

@@ -1,10 +1,10 @@
-# The program protocol, version 23
+# The program protocol, version 24
 
 This document is the one contract between Steery's runtime (`steery`) and every **driver**
 and **adapter**. It is also the contract between the control of the runtime and a remote
 host (§6). It is published under MIT in [steery-dev/sdk](https://github.com/steery-dev/sdk)
 with `steery-sdk`, the Rust crate that implements it. It is also published with the JSON
-Schema [`schema/protocol-v23.json`](schema/protocol-v23.json), which holds every shape below.
+Schema [`schema/protocol-v24.json`](schema/protocol-v24.json), which holds every shape below.
 Steery's own drivers ([steery-dev/drivers](https://github.com/steery-dev/drivers)) and
 adapters ([steery-dev/adapters](https://github.com/steery-dev/adapters)) are programs like
 any other. The runtime knows no program by its id, and every program is added in the same
@@ -887,9 +887,9 @@ started_at?, ended_at?, model?, thinking?, error?, vacant, if_unheld}`:
 With no `sample`, the driver cannot say. Unknown is never idle.
 
 **`models`.** A **Model** is `{provider?, model, label?, thinking: [string], cost?, runs?:
-[string]}`. The default model of the harness comes first. `model` is as the harness spells
-it. `thinking` is its levels, in the harness's own words. `cost` is US dollars for each
-million input tokens, where the harness says it.
+[string], access?}`. The default model of the harness comes first. `model` is as the
+harness spells it. `thinking` is its levels, in the harness's own words. `cost` is US
+dollars for each million input tokens, where the harness says it.
 
 `runs` (version 23) says, where the model is an alias, the models that it runs: each in the
 harness's own word for that model or its family. Claude Code's `opusplan` runs `opus` and
@@ -898,6 +898,21 @@ itself, as a concrete id does. The server reads an alias that runs one model as 
 and an alias that runs more than one as no other model: so it never moves a session to an
 alias that runs a weaker model part of the time, and it reads two aliases of one model on one
 harness as one place to run. A driver says `runs` only where it picked 23 or newer.
+
+`access` (version 24) says whose road the harness reaches the model by, as the harness's own
+configuration says it. Only the harness knows which of its providers is which, so its driver
+says it, and the server reads no provider's name:
+
+- `maker`: the model's maker's own service, on the person's plan or key with that maker.
+  Anthropic's for Claude: Claude Code on a Claude plan or key, omp's and pi's `anthropic`.
+- `configured`: a provider that the person defined, or gave an address of their own, in the
+  harness's own configuration: a company's gateway (`ANTHROPIC_BASE_URL`, a provider with a
+  `baseUrl` in omp's `models.yml`), a local proxy.
+- `third_party`: a service of another company that the harness reaches the model through:
+  GitHub Copilot, Google Vertex AI or Antigravity, Amazon Bedrock, OpenRouter, Cursor. A
+  provider that the driver does not know as its model's maker's is this one.
+
+Absent: the driver cannot tell. A driver says `access` only where it picked 24 or newer.
 
 - `unlisted` says that the harness also runs models that it does not list. The runtime
   offers such a model, seen in a conversation, with `unlisted.thinking`.
@@ -1837,12 +1852,15 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 23. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 24. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. Thus any change to a shape, a method, a word or a meaning gets a new protocol
 number. It is never an extension of this version. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`).
 
+- **Version 24** is version 23 with whose road a harness reaches a model (§4.2): a Model's
+  `access`. Nothing else changed. A driver that picked 23 or older says none, and the server
+  reads that it cannot tell.
 - **Version 23** is version 22 with what an alias runs (§4.2): a Model's `runs`. Nothing
   else changed. A driver that picked 22 or older says none, and the runtime reads each model
   as running itself.

@@ -1399,6 +1399,28 @@ pub struct Model {
     /// Empty from a driver that picked a version older than 23 ([`crate::MODEL_RUNS`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<String>,
+    /// Whose road the harness reaches the model by, as the harness's own configuration says
+    /// it. Absent where the driver cannot tell, and from a driver that picked a version older
+    /// than 24 ([`crate::MODEL_ACCESS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<Access>,
+}
+
+/// Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]). Only the
+/// harness knows which of its providers is which, so its driver says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// The model's maker's own service, on the person's plan or key with that maker:
+    /// Anthropic's for Claude, OpenAI's for GPT.
+    Maker,
+    /// A provider that the person defined, or gave an address of their own, in the harness's
+    /// own configuration: a company's gateway, a local proxy.
+    Configured,
+    /// A service of another company that the harness reaches the model through: GitHub
+    /// Copilot, Google Vertex AI or Antigravity, Amazon Bedrock, OpenRouter, Cursor.
+    ThirdParty,
 }
 
 /// `quota`: what the accounts of the harness have left (version 22, [`crate::QUOTA`]). Its

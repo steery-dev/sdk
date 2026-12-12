@@ -1,5 +1,25 @@
 {
   "$defs": {
+    "Access": {
+      "description": "Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]). Only the\nharness knows which of its providers is which, so its driver says it.",
+      "oneOf": [
+        {
+          "const": "maker",
+          "description": "The model's maker's own service, on the person's plan or key with that maker:\nAnthropic's for Claude, OpenAI's for GPT.",
+          "type": "string"
+        },
+        {
+          "const": "configured",
+          "description": "A provider that the person defined, or gave an address of their own, in the harness's\nown configuration: a company's gateway, a local proxy.",
+          "type": "string"
+        },
+        {
+          "const": "third_party",
+          "description": "A service of another company that the harness reaches the model through: GitHub\nCopilot, Google Vertex AI or Antigravity, Amazon Bedrock, OpenRouter, Cursor.",
+          "type": "string"
+        }
+      ]
+    },
     "Act": {
       "description": "What a turn does with a conversation.",
       "enum": [
@@ -4037,6 +4057,14 @@
       "additionalProperties": false,
       "description": "One model a harness runs.",
       "properties": {
+        "access": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Access"
+            }
+          ],
+          "description": "Whose road the harness reaches the model by, as the harness's own configuration says\nit. Absent where the driver cannot tell, and from a driver that picked a version older\nthan 24 ([`crate::MODEL_ACCESS`])."
+        },
         "cost": {
           "description": "US dollars per million input tokens.",
           "format": "double",
@@ -7129,9 +7157,12 @@
       "type": "object"
     }
   },
-  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v23.json",
+  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v24.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
+    {
+      "$ref": "#/$defs/Access"
+    },
     {
       "$ref": "#/$defs/Act"
     },
@@ -7808,6 +7839,6 @@
       "$ref": "#/$defs/Way"
     }
   ],
-  "description": "Every shape of the Steery program protocol, version 23 (PROTOCOL.md), and the release manifest programs are published by.",
+  "description": "Every shape of the Steery program protocol, version 24 (PROTOCOL.md), and the release manifest programs are published by.",
   "title": "Protocol"
 }

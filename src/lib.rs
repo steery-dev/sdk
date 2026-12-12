@@ -56,10 +56,11 @@ use tokio::sync::mpsc;
 /// - 22 is 21 with the load of a host and the quota of a harness's account (`host/status`,
 ///   `quota`).
 /// - 23 is 22 with what an alias runs (a model's `runs`).
+/// - 24 is 23 with whose road a harness reaches a model by (a model's `access`).
 ///
 /// A program answers with the newest of these that the runtime offers.
 pub const PROTOCOLS: &[u32] = &[
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
 ];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
@@ -146,6 +147,11 @@ pub const HOST_STATUS: u32 = 22;
 /// alias runs (PROTOCOL.md §4.2). A driver that picked an older version says none, whose
 /// `Model` rejects the whole list for it, and the runtime reads each model as running itself.
 pub const MODEL_RUNS: u32 = 23;
+
+/// The first version in which a model that `models` lists can say `access`: whose road the
+/// harness reaches it by (PROTOCOL.md §4.2). A driver that picked an older version says none,
+/// whose `Model` rejects the whole list for it, and the runtime knows nothing of the road.
+pub const MODEL_ACCESS: u32 = 24;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.

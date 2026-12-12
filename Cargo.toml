@@ -2,7 +2,7 @@
 name = "steery-sdk"
 # The SDK's own version, not Steery's: a program's Cargo.lock records it, so it moves only
 # when this crate's API does. Its major is the protocol it speaks (PROTOCOL.md).
-version = "23.2.0"
+version = "24.0.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -20,7 +20,7 @@ name = "steery_sdk"
 ## JSON Schema derivation (schemars) for every wire type.
 schema = ["dep:schemars"]
 
-# Writes `schema/protocol-v23.json`.
+# Writes `schema/protocol-v24.json`.
 [[example]]
 name = "schema"
 required-features = ["schema"]
@@ -32,6 +32,8 @@ thiserror = "2"
 # `net` and `signal`: a started program's pipes, and the SIGCHLD that says it ended (`start`).
 tokio = { version = "1", features = ["io-util", "io-std", "macros", "net", "rt", "signal", "sync", "time"] }
 schemars = { version = "1", optional = true }
+# The hash of an account (`wire::capacity::Account::of`).
+sha2 = "0.10"
 
 # Starting a program (`start`), and the client's SIGTERM to a program still running after
 # `shutdown` (PROTOCOL.md §2): a kill is SIGKILL.

@@ -1,0 +1,232 @@
+//! `capacity` (PROTOCOL.md §4.2, version [`crate::CAPACITY`]): the models that a harness runs
+//! here, and what each of its accounts has left. It replaces `models` and `quota`. Its
+//! parameters are [`super::Empty`].
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// What `capacity` answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Capacity {
+    /// Each model that the harness runs here, with its default first.
+    pub models: Vec<Model>,
+    /// Each account that the harness can run on here.
+    pub identities: Vec<Identity>,
+    /// The files whose change changes the answer.
+    pub watch: Vec<PathBuf>,
+}
+
+/// One model that a harness runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "CapacityModel"))]
+#[serde(deny_unknown_fields)]
+pub struct Model {
+    /// Its id, as the harness spells it: what `start` and `pick` take.
+    pub model: String,
+    /// The vendor that serves it (`anthropic`, `google`).
+    pub vendor: String,
+    /// The vendor's own id of the model (`claude-opus-4-5`).
+    pub vendor_model: String,
+    /// The thinking levels that it takes, in the harness's own words.
+    pub levels: Vec<String>,
+    /// Where the model is an alias, the `vendor_model`s that it runs. Empty: it runs itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+    /// US dollars per million input tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<f64>,
+}
+
+/// One account of a harness at one vendor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "CapacityIdentity"))]
+#[serde(deny_unknown_fields)]
+pub struct Identity {
+    /// The vendor.
+    pub vendor: String,
+    /// The account. `null`: the harness names none, so it is explicitly unknown.
+    pub account: Option<Account>,
+    /// Whether the harness is signed in to it here, as the harness says.
+    pub signed_in: SignedIn,
+    /// When it last signed in here, as the harness keeps it. Milliseconds since 1970. Only with
+    /// `signed_in: yes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_in_at: Option<u64>,
+    /// Each allowance of the account that the vendor counts.
+    pub buckets: Vec<Bucket>,
+}
+
+/// An account, never its secret: the hash of the vendor's most specific non-secret id, and what
+/// that id names.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Account {
+    /// The lowercase hex SHA-256 of `steery-account:<vendor>:<id>` ([`Account::of`]).
+    #[serde(deserialize_with = "hex64")]
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = "^[0-9a-f]{64}$")))]
+    pub hash: String,
+    /// What the id names.
+    pub kind: AccountKind,
+}
+
+impl Account {
+    /// The account whose most specific non-secret id at `vendor` is `id`, which names `kind`.
+    /// Never pass a token, a key or an email.
+    pub fn of(vendor: &str, id: &str, kind: AccountKind) -> Self {
+        use sha2::{Digest, Sha256};
+        use std::fmt::Write;
+        let digest = Sha256::new()
+            .chain_update("steery-account:")
+            .chain_update(vendor)
+            .chain_update(":")
+            .chain_update(id)
+            .finalize();
+        let mut hash = String::with_capacity(64);
+        for byte in digest {
+            let _ = write!(hash, "{byte:02x}");
+        }
+        Self { hash, kind }
+    }
+}
+
+/// Reads 64 lowercase hex digits.
+fn hex64<'de, D: serde::Deserializer<'de>>(given: D) -> Result<String, D::Error> {
+    let hash = String::deserialize(given)?;
+    if hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(hash)
+    } else {
+        Err(serde::de::Error::custom(
+            "an account hash is 64 lowercase hex digits",
+        ))
+    }
+}
+
+/// What an account's id names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AccountKind {
+    /// An organization, which several people can share.
+    Org,
+    /// One person's seat.
+    Seat,
+    /// One API key.
+    Key,
+}
+
+/// Whether a harness is signed in to an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum SignedIn {
+    Yes,
+    No,
+    /// The driver cannot tell.
+    Unknown,
+}
+
+/// One allowance of an account, as the vendor counts it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Bucket {
+    /// The vendor's id of the allowance, with the vendor first: `anthropic:weekly-opus`.
+    pub bucket: String,
+    /// The models that spend it.
+    pub models: BucketModels,
+    /// What it can do now.
+    pub state: BucketState,
+    /// Each window that the vendor counts, with what is left. Empty where it counts none.
+    pub windows: Vec<Window>,
+    /// When it takes work again, where the vendor refused for it. Milliseconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<u64>,
+}
+
+/// The models that spend a bucket: at least one `vendor_model`, or every model of the account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BucketModels {
+    /// `"all"`.
+    All,
+    /// Their `vendor_model`s, at least one.
+    Models(Vec<String>),
+}
+
+impl Serialize for BucketModels {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::All => serializer.serialize_str("all"),
+            Self::Models(models) => models.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BucketModels {
+    fn deserialize<D: serde::Deserializer<'de>>(given: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Given {
+            Word(String),
+            Models(Vec<String>),
+        }
+        match Given::deserialize(given)? {
+            Given::Word(word) if word == "all" => Ok(Self::All),
+            Given::Models(models) if !models.is_empty() => Ok(Self::Models(models)),
+            _ => Err(serde::de::Error::custom(
+                "a bucket's `models` is \"all\" or at least one model",
+            )),
+        }
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for BucketModels {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "BucketModels".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "anyOf": [
+                {"const": "all"},
+                {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            ],
+        })
+    }
+}
+
+/// What a bucket can do now. `ok` and `low` rest on counted windows or the vendor's own word;
+/// with no count, it is `unknown`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BucketState {
+    /// It takes work.
+    Ok,
+    /// It takes work, and a window is nearly used up.
+    Low,
+    /// The vendor refused for it.
+    Exhausted,
+    /// Nothing counts it.
+    Unknown,
+}
+
+/// One window of a bucket, counted over a span of time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    /// The span, as the vendor counts it: `5h`, `weekly`.
+    pub id: String,
+    /// What is left, from 0 to 100.
+    pub left_pct: u8,
+    /// When it is full again. Milliseconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
+}

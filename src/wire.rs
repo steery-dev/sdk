@@ -1,6 +1,7 @@
 //! Every shape the protocol carries (PROTOCOL.md §3–§6). Times are milliseconds since 1970.
 //! Every object rejects a field it does not define (§2).
 
+pub mod capacity;
 pub mod door;
 pub mod harness;
 pub mod host;
@@ -75,12 +76,14 @@ impl Initialized {
     /// 4. A driver names `live` exactly when it has a door.
     /// 5. A driver names its executables.
     /// 6. The hook events of a driver are unique.
+    /// 7. A driver that picked [`crate::METHODS`] or newer declares the methods that it answers,
+    ///    each at version 1 or newer.
     ///
     /// The error is the first broken rule, in one line. The id checks itself ([`ProgramId`]).
     pub fn check(&self) -> Result<(), String> {
         self.program.check()?;
         match (self.program.kind, &self.harness, &self.machine) {
-            (Kind::Harness, Some(harness), None) => harness.check(),
+            (Kind::Harness, Some(harness), None) => harness.check(self.protocol),
             (Kind::Machine, None, Some(machine)) => machine.check(),
             (Kind::Harness, _, _) => Err("a driver must answer `harness`, not `machine`".into()),
             (Kind::Machine, _, _) => Err("an adapter must answer `machine`, not `harness`".into()),
@@ -90,15 +93,21 @@ impl Initialized {
     /// The answer as the runtime of its `protocol` reads it. Before version 17
     /// ([`crate::WORDS`]), a harness says `reads_skills: bool` in place of `skill`: true for
     /// a skill that the harness itself reads (`listed`, `prompt`). Before version 21
-    /// ([`crate::TASTE`]), a harness says no `taste`.
+    /// ([`crate::TASTE`]), a harness says no `taste`. Before version 24 ([`crate::METHODS`]),
+    /// it says no `methods` and no `preset`.
     pub fn said(&self) -> Result<serde_json::Value, serde_json::Error> {
         let mut said = serde_json::to_value(self)?;
-        if self.protocol < crate::TASTE
-            && let Some(harness) = said
-                .get_mut("harness")
-                .and_then(serde_json::Value::as_object_mut)
+        if let Some(harness) = said
+            .get_mut("harness")
+            .and_then(serde_json::Value::as_object_mut)
         {
-            harness.remove("taste");
+            if self.protocol < crate::TASTE {
+                harness.remove("taste");
+            }
+            if self.protocol < crate::METHODS {
+                harness.remove("methods");
+                harness.remove("preset");
+            }
         }
         if self.protocol < crate::WORDS
             && let Some(harness) = &self.harness
@@ -188,7 +197,7 @@ impl HarnessInfo {
     /// The longest `taste`, in characters.
     pub const TASTE_MAX: usize = 2000;
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self, protocol: u32) -> Result<(), String> {
         let mut named = self.levels.clone();
         named.sort();
         named.dedup();
@@ -206,6 +215,11 @@ impl HarnessInfo {
         }
         if self.identity.executables.iter().all(String::is_empty) {
             return Err("the driver names no executable".into());
+        }
+        if protocol >= crate::METHODS
+            && (self.methods.is_empty() || self.methods.values().any(|version| *version == 0))
+        {
+            return Err("the driver declares no method, or a method at version 0".into());
         }
         if let Some(taste) = &self.taste
             && (taste.trim().is_empty() || taste.chars().count() > Self::TASTE_MAX)
@@ -433,6 +447,18 @@ pub struct HarnessInfo {
     /// only to a driver that says so. A driver that picked an older version says false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bare: bool,
+    /// The driver passes `start`'s `session_key` to its harness as the id of a new
+    /// conversation, so `named` is that key (version 24, [`crate::METHODS`]). False: the
+    /// harness names its own, and the runtime maps the turn to its backing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preset: bool,
+    /// Each method that the driver answers, with the newest version of it that the driver
+    /// speaks (version 24, [`crate::METHODS`]): `{"capacity": 1, "start": 1}`. It speaks each
+    /// older version too. The runtime sends only these methods, each at the newest version
+    /// that both speak. Every method of protocol 24 is at version 1. Empty from a driver that
+    /// picked an older protocol.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub methods: BTreeMap<String, u32>,
 }
 
 /// Who writes the lines of a session: the record of what the session does (§3.1).

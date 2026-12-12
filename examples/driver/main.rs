@@ -13,7 +13,8 @@ use std::sync::OnceLock;
 
 use serde_json::Value;
 use steery_sdk::wire::{self, harness};
-use steery_sdk::{Error, Program, method, params, refusal, result};
+use steery_sdk::refusal::Word;
+use steery_sdk::{Error, Program, method, params, result};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::io::Result<()> {
@@ -37,7 +38,7 @@ impl Example {
 impl Program for Example {
     fn initialize(&self, params: &wire::InitializeParams) -> Result<wire::Initialized, Error> {
         let protocol = steery_sdk::pick(&params.protocol)
-            .ok_or_else(|| Error::invalid("this driver speaks protocols 3, 4, 5 and 6"))?;
+            .ok_or_else(|| Error::invalid("this driver speaks protocols 23 and 24"))?;
         let _ = self.home.set(params.home.clone());
         Ok(wire::Initialized {
             protocol,
@@ -89,6 +90,16 @@ impl Program for Example {
                 },
                 hooks: Vec::new(),
                 bare: false,
+                preset: false,
+                // From protocol 24 the runtime asks only what a driver declares.
+                methods: [
+                    method::SETUP_PLAN,
+                    method::SESSIONS_LIST,
+                    method::SESSIONS_LOCATE,
+                ]
+                .into_iter()
+                .map(|method| (method.to_owned(), 1))
+                .collect(),
             })),
             machine: None,
             settings: Vec::new(),
@@ -120,7 +131,7 @@ impl Program for Example {
                     .list()
                     .into_iter()
                     .find(|session| session.external_id == asked.external_id)
-                    .ok_or_else(|| Error::refused(refusal::NOT_FOUND, "no such conversation"))?;
+                    .ok_or_else(|| Error::refused(Word::Gone, "no such conversation"))?;
                 result(harness::Located { session })
             }
             _ => Err(Error::Unknown),

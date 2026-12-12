@@ -1399,6 +1399,32 @@ pub struct Model {
     /// Empty from a driver that picked a version older than 23 ([`crate::MODEL_RUNS`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<String>,
+    /// Whose road the harness reaches the model by, as the harness's own configuration says
+    /// it. Absent where the driver cannot tell, which the server reads as no own access, and
+    /// from a driver that picked a version older than 24 ([`crate::MODEL_ACCESS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<Access>,
+}
+
+/// Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]): how the
+/// road relates to the company that made the model. Exactly one value fits each road. Only
+/// the harness knows which of its providers is which, so its driver says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// The maker's own service, on the person's own plan or key with that maker: Anthropic's
+    /// for Claude, OpenAI's for GPT, Google's for Gemini. Google Vertex AI and Antigravity
+    /// are Google's own services, so they are this for a model that Google made.
+    Maker,
+    /// An endpoint that the person named themselves in the harness's own configuration,
+    /// which is no service of another company: their own gateway, a local proxy.
+    Configured,
+    /// A service of another company that resells or routes the model: GitHub Copilot,
+    /// Cursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or
+    /// Antigravity for a model that Google did not make. Such a service at an address that
+    /// the person configured is still this.
+    ThirdParty,
 }
 
 /// `quota`: what the accounts of the harness have left (version 22, [`crate::QUOTA`]). Its

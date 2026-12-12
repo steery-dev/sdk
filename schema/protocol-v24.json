@@ -1,5 +1,25 @@
 {
   "$defs": {
+    "Access": {
+      "description": "Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]): how the\nroad relates to the company that made the model. Exactly one value fits each road. Only\nthe harness knows which of its providers is which, so its driver says it.",
+      "oneOf": [
+        {
+          "const": "maker",
+          "description": "The maker's own service, on the person's own plan or key with that maker: Anthropic's\nfor Claude, OpenAI's for GPT, Google's for Gemini. Google Vertex AI and Antigravity\nare Google's own services, so they are this for a model that Google made.",
+          "type": "string"
+        },
+        {
+          "const": "configured",
+          "description": "An endpoint that the person named themselves in the harness's own configuration,\nwhich is no service of another company: their own gateway, a local proxy.",
+          "type": "string"
+        },
+        {
+          "const": "third_party",
+          "description": "A service of another company that resells or routes the model: GitHub Copilot,\nCursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or\nAntigravity for a model that Google did not make. Such a service at an address that\nthe person configured is still this.",
+          "type": "string"
+        }
+      ]
+    },
     "Act": {
       "description": "What a turn does with a conversation.",
       "enum": [
@@ -4037,6 +4057,14 @@
       "additionalProperties": false,
       "description": "One model a harness runs.",
       "properties": {
+        "access": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Access"
+            }
+          ],
+          "description": "Whose road the harness reaches the model by, as the harness's own configuration says\nit. Absent where the driver cannot tell, which the server reads as no own access, and\nfrom a driver that picked a version older than 24 ([`crate::MODEL_ACCESS`])."
+        },
         "cost": {
           "description": "US dollars per million input tokens.",
           "format": "double",
@@ -7129,9 +7157,12 @@
       "type": "object"
     }
   },
-  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v23.json",
+  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v24.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
+    {
+      "$ref": "#/$defs/Access"
+    },
     {
       "$ref": "#/$defs/Act"
     },
@@ -7808,6 +7839,6 @@
       "$ref": "#/$defs/Way"
     }
   ],
-  "description": "Every shape of the Steery program protocol, version 23 (PROTOCOL.md), and the release manifest programs are published by.",
+  "description": "Every shape of the Steery program protocol, version 24 (PROTOCOL.md), and the release manifest programs are published by.",
   "title": "Protocol"
 }

@@ -142,13 +142,22 @@ impl Client {
 
     /// Send the request `M` with `params`, wait at most its bound (PROTOCOL.md §9), and read
     /// the answer as its result. A request newer than the version that the program picked
-    /// gives [`CallError::Unknown`]. The client does not send it.
+    /// gives [`CallError::Unknown`]. The client does not send it. It sends `params` in the
+    /// shape of the picked version ([`wire::said_in`]), and reads an answer with a field that
+    /// the version has not as [`CallError::Invalid`] ([`wire::check_said`]).
     pub async fn ask<M: method::Method>(&self, params: &M::Params) -> Result<M::Result, CallError> {
         if self.protocol().is_some_and(|picked| picked < M::SINCE) {
             return Err(CallError::Unknown);
         }
-        let params = serde_json::to_value(params).map_err(|e| CallError::Invalid(e.to_string()))?;
+        let mut params =
+            serde_json::to_value(params).map_err(|e| CallError::Invalid(e.to_string()))?;
+        if let Some(picked) = self.protocol() {
+            wire::said_in(picked, M::NAME, &mut params);
+        }
         let answer = self.call(M::NAME, params, M::BOUND).await?;
+        if let Some(picked) = self.protocol() {
+            wire::check_said(picked, M::NAME, &answer).map_err(CallError::Invalid)?;
+        }
         serde_json::from_value(answer).map_err(|e| CallError::Invalid(e.to_string()))
     }
 
@@ -528,6 +537,32 @@ mod tests {
                 ],
             }
         }
+
+        /// The models that it says, at every pick: `runs` and `access` too
+        /// ([`crate::serve`] drops what the pick has not).
+        fn models() -> wire::harness::Models {
+            use wire::harness::{Access, Model, Models};
+            let model = |provider: &str, model: &str, runs: &[&str], access| Model {
+                provider: Some(provider.into()),
+                model: model.into(),
+                label: None,
+                thinking: Vec::new(),
+                cost: None,
+                runs: runs.iter().map(|&run| run.into()).collect(),
+                access: Some(access),
+            };
+            Models {
+                models: vec![
+                    model("anthropic", "opusplan", &["opus", "sonnet"], Access::Maker),
+                    model("copilot", "claude-opus-4.5", &[], Access::ThirdParty),
+                    model("gateway", "opus", &[], Access::Configured),
+                ],
+                unlisted: None,
+                watch: Vec::new(),
+                signed_in: None,
+                signed_in_at: None,
+            }
+        }
     }
 
     impl crate::Program for Lister {
@@ -598,6 +633,10 @@ mod tests {
             if method == method::QUOTA {
                 let _: wire::Empty = crate::params(params)?;
                 return crate::result(Self::quota());
+            }
+            if method == method::MODELS {
+                let _: wire::Empty = crate::params(params)?;
+                return crate::result(Self::models());
             }
             if method == method::SESSIONS_LIST {
                 let asked: wire::harness::List = crate::params(params)?;
@@ -822,8 +861,10 @@ mod tests {
     /// to a pick of 21 or older, and the driver's own log shows that it never arrived. With
     /// 22 it is answered, as the same shape in each direction: a state in snake case, a
     /// field that is absent in place of `null`, and no field that the protocol does not name.
+    /// `models` says a model's `runs` only from 23 and its `access` only from 24: `serve`
+    /// drops each from an older pick, and the client reads one there as invalid.
     #[tokio::test]
-    async fn a_driver_that_picked_21_or_older_is_never_asked_quota() {
+    async fn a_driver_says_and_is_asked_only_what_its_version_has() {
         if std::env::var_os(PROGRAM).is_some() {
             let served = crate::serve(|_notifier| Lister::default()).await;
             std::process::exit(i32::from(served.is_err()));
@@ -841,12 +882,19 @@ mod tests {
         };
         let dir = std::env::temp_dir().join(format!("steery-sdk-quota-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Offered 22: the pick is 22. Offered 21 and older: the pick is 21, or 3.
-        for (offered, picked) in [(vec![3, 21, 22], 22), (vec![3, 21], 21), (vec![3], 3)] {
+        let every = crate::result(Lister::models()).unwrap();
+        // Offered 22 or newer: the pick is the newest offered. Offered 21 and older: 21, or 3.
+        for (offered, picked) in [
+            (crate::PROTOCOLS.to_vec(), 24),
+            (vec![3, 21, 22, 23], 23),
+            (vec![3, 21, 22], 22),
+            (vec![3, 21], 21),
+            (vec![3], 3),
+        ] {
             let sent = picked >= crate::QUOTA;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
-            let this = "client::tests::a_driver_that_picked_21_or_older_is_never_asked_quota";
+            let this = "client::tests::a_driver_says_and_is_asked_only_what_its_version_has";
             let client = Client::spawn(
                 Path::new("env"),
                 &[
@@ -862,6 +910,44 @@ mod tests {
             .unwrap();
             let initialized = client.initialize(&offer(offered)).await.unwrap();
             assert_eq!(initialized.protocol, picked);
+
+            let said = match picked {
+                24 => json!({"models": [
+                    {"provider": "anthropic", "model": "opusplan", "thinking": [],
+                        "runs": ["opus", "sonnet"], "access": "maker"},
+                    {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
+                        "access": "third_party"},
+                    {"provider": "gateway", "model": "opus", "thinking": [],
+                        "access": "configured"},
+                ], "watch": []}),
+                23 => json!({"models": [
+                    {"provider": "anthropic", "model": "opusplan", "thinking": [],
+                        "runs": ["opus", "sonnet"]},
+                    {"provider": "copilot", "model": "claude-opus-4.5", "thinking": []},
+                    {"provider": "gateway", "model": "opus", "thinking": []},
+                ], "watch": []}),
+                _ => json!({"models": [
+                    {"provider": "anthropic", "model": "opusplan", "thinking": []},
+                    {"provider": "copilot", "model": "claude-opus-4.5", "thinking": []},
+                    {"provider": "gateway", "model": "opus", "thinking": []},
+                ], "watch": []}),
+            };
+            let raw = client
+                .call(method::MODELS, json!({}), Duration::from_secs(30))
+                .await
+                .unwrap();
+            assert_eq!(raw, said);
+            let models = client.ask::<method::Models>(&wire::Empty {}).await.unwrap();
+            assert_eq!(serde_json::to_value(models).unwrap(), said);
+            // What 24 says, said at an older pick: the client reads it as invalid.
+            let refused = match picked {
+                24 => Ok(()),
+                23 => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
+                older => Err(format!(
+                    "`models` at protocol {older} has no field `/models/*/runs`"
+                )),
+            };
+            assert_eq!(wire::check_said(picked, method::MODELS, &every), refused);
 
             let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
             let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;

@@ -1928,13 +1928,13 @@ that each says where its program names no other (`refusal::Word::layer`):
 | `signed-out` | harness | the harness is not signed in |
 | `model-missing` | harness | a picked model is not on this machine's list |
 | `selection-unsupported` | person | the harness cannot apply a pick |
-| `act-unsupported` | harness | the harness does not do the act asked |
+| `act-unsupported` | person | the harness does not do the act asked: the asker's to change |
 | `no-binary` | harness | the harness is not on the machine |
 | `harness-outdated` | harness | the harness is older than `minimum` |
 | `start-failed` | harness | the process did not start, and no other word says why |
 | `context-full` | session | the conversation is over its model's context |
 | `refused-request` | session | the model refused the request |
-| `policy-refused` | account | a policy of the account refused it |
+| `policy-refused` | session | a policy refused the request itself |
 | `gone` | session | the harness's store has no such conversation; only a lookup there says it |
 | `no-place` | session | the conversation's folder is gone |
 | `busy` | session | someone holds the conversation: `evidence.holder` |

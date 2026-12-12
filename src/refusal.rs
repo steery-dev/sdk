@@ -98,7 +98,7 @@ vocabulary! {
     /// The harness cannot apply a pick of model or thinking.
     SelectionUnsupported = SELECTION_UNSUPPORTED "selection-unsupported", Person, No;
     /// The harness does not do the act that was asked (`fork`, `hand`).
-    ActUnsupported = ACT_UNSUPPORTED "act-unsupported", Harness, No;
+    ActUnsupported = ACT_UNSUPPORTED "act-unsupported", Person, No;
     /// The harness is not on the machine.
     NoBinary = NO_BINARY "no-binary", Harness, No;
     /// The harness is older than the driver's `minimum`.
@@ -109,8 +109,8 @@ vocabulary! {
     ContextFull = CONTEXT_FULL "context-full", Session, No;
     /// The model refused the request itself.
     RefusedRequest = REFUSED_REQUEST "refused-request", Session, No;
-    /// A policy of the account refused the request.
-    PolicyRefused = POLICY_REFUSED "policy-refused", Account, No;
+    /// A policy refused the request: the request's matter, not the account's allowance.
+    PolicyRefused = POLICY_REFUSED "policy-refused", Session, No;
     /// The store of the harness has no such conversation. Only a lookup in that store says it.
     Gone = GONE "gone", Session, No;
     /// The place that the work runs in does not exist now: the conversation's folder, or a

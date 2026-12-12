@@ -131,14 +131,15 @@ pub const QUOTA: u32 = 22;
 pub const HOST_STATUS: u32 = 22;
 
 /// The first version in which a model that `models` lists can say `runs`: the models that an
-/// alias runs (PROTOCOL.md §4.2). A driver that picked an older version says none, whose
-/// `Model` rejects the whole list for it, and the runtime reads each model as running itself.
+/// alias runs (PROTOCOL.md §4.2). A driver that picked an older version says none ([`serve`]
+/// drops it, and [`wire::check_said`] reads it as invalid), and the runtime reads each model
+/// as running itself.
 pub const MODEL_RUNS: u32 = 23;
 
 /// The first version in which a model that `models` lists can say `access`: whose road the
-/// harness reaches it by (PROTOCOL.md §4.2). [`serve`] leaves it out for a driver that picked
-/// an older version ([`wire::said_in`]), the client refuses it there ([`wire::check_said`]),
-/// and the runtime knows nothing of the road.
+/// harness reaches it by (PROTOCOL.md §4.2). A driver that picked an older version says none
+/// ([`serve`] drops it, and [`wire::check_said`] reads it as invalid), and the runtime knows
+/// nothing of the road.
 pub const MODEL_ACCESS: u32 = 24;
 
 /// The first version in which a refusal is an [`refusal::Outcome`] of the one vocabulary
@@ -333,8 +334,8 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
     let memo = Arc::new(Mutex::new(Memo::default()));
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut line = Vec::new();
-    // The version of the program's `initialize` answer; none until it gave one.
-    let mut picked: Option<u32> = None;
+    // The version that the program picked, once it answered `initialize`.
+    let mut picked = None;
     // Every call still running: `shutdown` is answered once each has been.
     let mut calls = tokio::task::JoinSet::new();
     let mut shutdown = None;

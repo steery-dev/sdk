@@ -558,25 +558,6 @@ mod tests {
             }
         }
 
-        /// The models that it lists, in one shape for every version.
-        fn models() -> wire::harness::Models {
-            wire::harness::Models {
-                models: vec![wire::harness::Model {
-                    provider: Some("google".into()),
-                    model: "pro".into(),
-                    label: None,
-                    thinking: vec!["high".into()],
-                    cost: None,
-                    runs: Vec::new(),
-                    access: Some(wire::harness::Access::Maker),
-                }],
-                unlisted: None,
-                watch: Vec::new(),
-                signed_in: None,
-                signed_in_at: None,
-            }
-        }
-
         /// The quota that it says.
         fn quota() -> wire::harness::Quota {
             use wire::harness::{Quota, QuotaGroup, QuotaState, QuotaWindow};
@@ -676,6 +657,32 @@ mod tests {
                     },
                 ],
                 watch: Vec::new(),
+            }
+        }
+
+        /// The models that it says, at every pick: `runs` and `access` too
+        /// ([`crate::serve`] drops what the pick has not).
+        fn models() -> wire::harness::Models {
+            use wire::harness::{Access, Model, Models};
+            let model = |provider: &str, model: &str, runs: &[&str], access| Model {
+                provider: Some(provider.into()),
+                model: model.into(),
+                label: None,
+                thinking: Vec::new(),
+                cost: None,
+                runs: runs.iter().map(|&run| run.into()).collect(),
+                access: Some(access),
+            };
+            Models {
+                models: vec![
+                    model("anthropic", "opusplan", &["opus", "sonnet"], Access::Maker),
+                    model("copilot", "claude-opus-4.5", &[], Access::ThirdParty),
+                    model("gateway", "opus", &[], Access::Configured),
+                ],
+                unlisted: None,
+                watch: Vec::new(),
+                signed_in: None,
+                signed_in_at: None,
             }
         }
     }
@@ -996,12 +1003,12 @@ mod tests {
     /// method that it does not declare. One that picked 23 or 24 is asked `models`, `quota`
     /// and `host/status`, never `capacity`. The driver's own log shows what arrived. The
     /// driver writes one `models` for every version: a model's `access` reaches the runtime at
-    /// 24, and `serve` leaves it out at 23, where the client refuses it. `capacity` is the
-    /// same shape in each direction: states in snake case, `"all"` or a list of models, an
-    /// account that is `null` where unknown, the model's `access` kept. A refusal is an
-    /// outcome at 25, with an unknown word kept verbatim at layer `unknown`; at 23 and 24 it
-    /// is `{refused, line}`, with `gone` said as 23's `not-found`, and each reads back as the
-    /// same line.
+    /// 24, and `serve` leaves it out at 23, where the client reads it as invalid. `capacity`
+    /// is the same shape in each direction: states in snake case, `"all"` or a list of
+    /// models, an account that is `null` where unknown, the model's `access` kept. A refusal
+    /// is an outcome at 25, with an unknown word kept verbatim at layer `unknown`; at 23 and
+    /// 24 it is `{refused, line}`, with `gone` said as 23's `not-found`, and each reads back
+    /// as the same line.
     #[tokio::test]
     async fn a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape() {
         use crate::refusal::{Layer, Word};
@@ -1023,6 +1030,7 @@ mod tests {
         };
         let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let every = crate::result(Lister::models()).unwrap();
         // Offered 25 alone, the runtime declares its methods too.
         for (offered, picked) in [(vec![25], 25), (vec![24], 24), (vec![23], 23)] {
             let new = picked >= crate::CAPACITY;
@@ -1047,6 +1055,37 @@ mod tests {
             assert_eq!(initialized.protocol, picked);
 
             let capacity = client.ask::<method::Capacity>(&wire::Empty {}).await;
+            if !new {
+                let said = match picked {
+                    24 => json!({"models": [
+                        {"provider": "anthropic", "model": "opusplan", "thinking": [],
+                            "runs": ["opus", "sonnet"], "access": "maker"},
+                        {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
+                            "access": "third_party"},
+                        {"provider": "gateway", "model": "opus", "thinking": [],
+                            "access": "configured"},
+                    ], "watch": []}),
+                    _ => json!({"models": [
+                        {"provider": "anthropic", "model": "opusplan", "thinking": [],
+                            "runs": ["opus", "sonnet"]},
+                        {"provider": "copilot", "model": "claude-opus-4.5", "thinking": []},
+                        {"provider": "gateway", "model": "opus", "thinking": []},
+                    ], "watch": []}),
+                };
+                let raw = client
+                    .call(method::MODELS, json!({}), Duration::from_secs(30))
+                    .await
+                    .unwrap();
+                assert_eq!(raw, said);
+                let models = client.ask::<method::Models>(&wire::Empty {}).await.unwrap();
+                assert_eq!(serde_json::to_value(models).unwrap(), said);
+                // What 24 says, said at 23: the client reads it as invalid.
+                let refused = match picked {
+                    24 => Ok(()),
+                    _ => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
+                };
+                assert_eq!(wire::check_said(picked, method::MODELS, &every), refused);
+            }
             let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
             let models = client.ask::<method::Models>(&wire::Empty {}).await;
             let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
@@ -1135,13 +1174,7 @@ mod tests {
             } else {
                 assert!(matches!(capacity, Err(CallError::Unknown)), "{capacity:?}");
                 assert_eq!(quota.unwrap(), Lister::quota());
-                let road = (picked >= crate::MODEL_ACCESS).then_some(wire::harness::Access::Maker);
-                assert_eq!(models.unwrap().models[0].access, road);
-                let said = json!({"models": [{"model": "pro", "access": "maker"}]});
-                assert_eq!(
-                    wire::check_said(picked, method::MODELS, &said).is_ok(),
-                    picked >= crate::MODEL_ACCESS
-                );
+                assert!(models.is_ok(), "{models:?}");
                 assert_eq!((&gone.word, gone.layer), (&Word::NotFound, Layer::Session));
             }
             client.shutdown().await.unwrap();

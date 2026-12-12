@@ -926,19 +926,22 @@ harness as one place to run. A driver says `runs` only where it picked 23 or new
 
 `access` (version 24) says whose road the harness reaches the model by, as the harness's own
 configuration says it. Only the harness knows which of its providers is which, so its driver
-says it, and the server reads no provider's name:
+says it, and the server reads no provider's name. Each value says how the road relates to the
+company that made the model, and exactly one fits each road:
 
-- `maker`: the model's maker's own service, on the person's plan or key with that maker.
-  Anthropic's for Claude: Claude Code on a Claude plan or key, omp's and pi's `anthropic`.
-- `configured`: a provider that the person defined, or gave an address of their own, in the
-  harness's own configuration: a company's gateway (`ANTHROPIC_BASE_URL`, a provider with a
-  `baseUrl` in omp's `models.yml`), a local proxy.
-- `third_party`: a service of another company that the harness reaches the model through:
-  GitHub Copilot, Google Vertex AI or Antigravity, Amazon Bedrock, OpenRouter, Cursor. A
-  provider that the driver does not know as its model's maker's is this one.
+- `maker`: the maker's own service, on the person's own plan or key with that maker.
+  Anthropic's for Claude, OpenAI's for GPT, Google's for Gemini. Google Vertex AI and
+  Antigravity are Google's own services, so they are `maker` for a model that Google made.
+- `configured`: an endpoint that the person named themselves in the harness's own
+  configuration, which is no service of another company: their own gateway
+  (`ANTHROPIC_BASE_URL`, a provider with a `baseUrl` in omp's `models.yml`), a local proxy.
+- `third_party`: a service of another company that resells or routes the model: GitHub
+  Copilot, Cursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or
+  Antigravity for a model that Google did not make. Such a service at an address that the
+  person configured is still `third_party`.
 
-Absent: the driver cannot tell. A driver says `access` only where it picked 24 or newer; at
-25 it says it on `capacity`'s Model.
+Absent: the driver cannot tell. The server reads absent as no own access. A driver says
+`access` only where it picked 24 or newer; at 25 it says it on `capacity`'s Model.
 
 - `unlisted` says that the harness also runs models that it does not list. The runtime
   offers such a model, seen in a conversation, with `unlisted.thinking`.

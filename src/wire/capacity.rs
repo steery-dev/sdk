@@ -52,6 +52,10 @@ pub struct Model {
     /// US dollars per million input tokens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
+    /// Whose road the harness reaches the model by, as `models` says it at 24
+    /// ([`crate::MODEL_ACCESS`]). Absent: the driver cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<super::harness::Access>,
 }
 
 /// One account of a harness at one vendor.

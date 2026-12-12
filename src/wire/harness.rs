@@ -1337,11 +1337,11 @@ pub struct Sample {
     /// The harness's own line, where it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The account that it runs on, where the harness names it (version 24,
+    /// The account that it runs on, where the harness names it (version 25,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
-    /// The vendor's own id of `model` (version 24, [`crate::CAPACITY`]).
+    /// The vendor's own id of `model` (version 25, [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_model: Option<String>,
     /// Nobody is in the conversation at all.
@@ -1350,7 +1350,7 @@ pub struct Sample {
     pub if_unheld: bool,
 }
 
-/// `models`: the models that the harness runs here (protocol 23 only: 24 says
+/// `models`: the models that the harness runs here (protocols 23 and 24 only: 25 says
 /// [`super::capacity::Capacity`]). Its parameters are [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1410,10 +1410,32 @@ pub struct Model {
     /// Empty from a driver that picked a version older than 23 ([`crate::MODEL_RUNS`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<String>,
+    /// Whose road the harness reaches the model by, as the harness's own configuration says
+    /// it. Absent where the driver cannot tell, and from a driver that picked a version older
+    /// than 24 ([`crate::MODEL_ACCESS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<Access>,
 }
 
-/// `quota`: what the accounts of the harness have left (versions 22 and 23,
-/// [`crate::QUOTA`]: 24 says [`super::capacity::Capacity`]). Its parameters are
+/// Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]). Only the
+/// harness knows which of its providers is which, so its driver says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// The model's maker's own service, on the person's plan or key with that maker:
+    /// Anthropic's for Claude, OpenAI's for GPT.
+    Maker,
+    /// A provider that the person defined, or gave an address of their own, in the harness's
+    /// own configuration: a company's gateway, a local proxy.
+    Configured,
+    /// A service of another company that the harness reaches the model through: GitHub
+    /// Copilot, Google Vertex AI or Antigravity, Amazon Bedrock, OpenRouter, Cursor.
+    ThirdParty,
+}
+
+/// `quota`: what the accounts of the harness have left (versions 22 to 24,
+/// [`crate::QUOTA`]: 25 says [`super::capacity::Capacity`]). Its parameters are
 /// [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1590,11 +1612,11 @@ pub struct Start {
     /// always does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bare: Option<Bare>,
-    /// The idempotency key of the backing that this turn starts (version 24,
+    /// The idempotency key of the backing that this turn starts (version 25,
     /// [`crate::METHODS`]): a uuid. A second `start` with the same key finds the conversation
     /// that the first one made. A driver that says `HarnessInfo.preset` gives it to the
     /// harness as the id of a new conversation. The runtime sends it to every driver that
-    /// picked 24.
+    /// picked 25.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_key: Option<String>,
 }
@@ -1686,15 +1708,15 @@ pub struct TurnLine {
     /// How the turn ends, unless a later line says otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
-    /// The refusal word that a line of standard error means (protocol 23 only: 24 says
-    /// `outcome`).
+    /// The refusal word that a line of standard error means (protocols 23 and 24 only: 25
+    /// says `outcome`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
-    /// How far the launch got, where this line shows a step (version 24, [`crate::METHODS`]).
+    /// How far the launch got, where this line shows a step (version 25, [`crate::METHODS`]).
     /// Each stage renews the lease of the backing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
-    /// What this line says went wrong, typed once by the driver (version 24,
+    /// What this line says went wrong, typed once by the driver (version 25,
     /// [`crate::OUTCOMES`]).
     #[serde(
         default,
@@ -1737,10 +1759,11 @@ pub enum Stage {
 pub struct Ended {
     /// The state.
     pub state: TurnState,
-    /// The harness's own line (protocol 23 only: 24 says it in `outcome.evidence.line`).
+    /// The harness's own line (protocols 23 and 24 only: 25 says it in
+    /// `outcome.evidence.line`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// Why it failed or was interrupted, from the harness's end state (version 24,
+    /// Why it failed or was interrupted, from the harness's end state (version 25,
     /// [`crate::OUTCOMES`]). Absent where it finished.
     #[serde(
         default,
@@ -1748,11 +1771,11 @@ pub struct Ended {
         skip_serializing_if = "Option::is_none"
     )]
     pub outcome: Option<Outcome>,
-    /// The account that the turn ran on, where the harness names it (version 24,
+    /// The account that the turn ran on, where the harness names it (version 25,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
-    /// The vendor's own id of the model that the turn ran on (version 24,
+    /// The vendor's own id of the model that the turn ran on (version 25,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_model: Option<String>,
@@ -2083,11 +2106,11 @@ pub struct LiveState {
     /// The thinking level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
-    /// The account that it runs on, where the harness names it (version 24,
+    /// The account that it runs on, where the harness names it (version 25,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
-    /// The vendor's own id of `model` (version 24, [`crate::CAPACITY`]).
+    /// The vendor's own id of `model` (version 25, [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_model: Option<String>,
     /// The share of its context window left, 0 to 1.

@@ -30,7 +30,7 @@ pub struct Notification {
 /// Why a call has no result.
 #[derive(Debug, thiserror::Error)]
 pub enum CallError {
-    /// The program refused: the outcome that it gave, or that its refusal of protocol 23
+    /// The program refused: the outcome that it gave, or that its refusal of protocol 23 or 24
     /// reads as ([`Outcome::read_23`]).
     #[error("refused: {}", .0.word)]
     Refused(Box<Outcome>),
@@ -389,10 +389,10 @@ async fn read(
 }
 
 /// What one answer says, from a program that picked `protocol` and is of `kind` (both unknown
-/// on the host channel). A refusal is read by its shape: an outcome (`word`) is protocol 24's,
-/// and `{refused, line?}` is 23's. A program that picked a version says its own shape only;
-/// on the host channel, a `host/call` carries the refusal of whichever program answered. An
-/// outcome reads as its program may say it ([`Outcome::from_program`]).
+/// on the host channel). A refusal is read by its shape: an outcome (`word`) is protocol 25's,
+/// and `{refused, line?}` is 23's and 24's. A program that picked a version says its own shape
+/// only; on the host channel, a `host/call` carries the refusal of whichever program answered.
+/// An outcome reads as its program may say it ([`Outcome::from_program`]).
 fn answer(
     message: &Value,
     protocol: Option<u32>,
@@ -411,7 +411,7 @@ fn answer(
         REFUSED_CODE => match error.get("data") {
             Some(data) if data.get("word").is_some() => match outcomes {
                 Some(false) => {
-                    CallError::Invalid("a refusal of protocol 23 that is an outcome".into())
+                    CallError::Invalid("a refusal of protocol 23 or 24 that is an outcome".into())
                 }
                 _ => match Outcome::deserialize(data) {
                     Ok(outcome) => CallError::Refused(Box::new(outcome.from_program(kind))),
@@ -419,7 +419,7 @@ fn answer(
                 },
             },
             _ if outcomes == Some(true) => {
-                CallError::Invalid("a refusal of protocol 24 that is no outcome".into())
+                CallError::Invalid("a refusal of protocol 25 that is no outcome".into())
             }
             data => CallError::Refused(Box::new(
                 Outcome::read_23(
@@ -617,6 +617,7 @@ mod tests {
                     levels: vec!["high".into()],
                     runs: Vec::new(),
                     cost: None,
+                    access: Some(wire::harness::Access::Maker),
                 }],
                 identities: vec![
                     Identity {
@@ -781,7 +782,7 @@ mod tests {
         }
     }
 
-    /// The runtime offers 23 and 24: a program on this crate picks 24 and answers `mcp/list`
+    /// The runtime offers 23, 24 and 25: a program on this crate picks 25 and answers `mcp/list`
     /// with each server's name and its URL bare, or no URL where its host cannot be told
     /// from a password. Offered 23 alone it picks 23, and the client never sends `capacity`
     /// to it; offered neither, it is refused. It names each listing, and given a listing's
@@ -811,7 +812,7 @@ mod tests {
             .unwrap()
         };
         let offer = |protocol: Vec<u32>| wire::InitializeParams {
-            methods: (!protocol.contains(&23)).then(method::spoken),
+            methods: (!protocol.iter().any(|v| *v < crate::METHODS)).then(method::spoken),
             protocol,
             runtime: wire::Runtime {
                 release: "7.0.0".into(),
@@ -825,9 +826,9 @@ mod tests {
 
         let new = start().await;
         assert_eq!(new.protocol(), None);
-        let initialized = new.initialize(&offer(vec![23, 24])).await.unwrap();
-        assert_eq!(initialized.protocol, 24);
-        assert_eq!(new.protocol(), Some(24));
+        let initialized = new.initialize(&offer(vec![23, 24, 25])).await.unwrap();
+        assert_eq!(initialized.protocol, 25);
+        assert_eq!(new.protocol(), Some(25));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness
@@ -968,13 +969,13 @@ mod tests {
         none.shutdown().await.unwrap();
     }
 
-    /// A driver that picked 24 is asked `capacity`, never `models` or `quota`, and never a
-    /// method that it does not declare. One that picked 23 is asked `quota` and
+    /// A driver that picked 25 is asked `capacity`, never `models` or `quota`, and never a
+    /// method that it does not declare. One that picked 23 or 24 is asked `quota` and
     /// `host/status`, never `capacity`. The driver's own log shows what arrived. `capacity`
     /// is the same shape in each direction: states in snake case, `"all"` or a list of
-    /// models, an account that is `null` where unknown. A refusal is an outcome at 24, with
-    /// an unknown word kept verbatim at layer `unknown`; at 23 it is `{refused, line}`, with
-    /// `gone` said as 23's `not-found`, and each reads back as the same line.
+    /// models, an account that is `null` where unknown. A refusal is an outcome at 25, with
+    /// an unknown word kept verbatim at layer `unknown`; at 23 and 24 it is `{refused, line}`,
+    /// with `gone` said as 23's `not-found`, and each reads back as the same line.
     #[tokio::test]
     async fn a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape() {
         use crate::refusal::{Layer, Word};
@@ -983,7 +984,7 @@ mod tests {
             std::process::exit(i32::from(served.is_err()));
         }
         let offer = |protocol: Vec<u32>| wire::InitializeParams {
-            methods: (!protocol.contains(&23)).then(method::spoken),
+            methods: (!protocol.iter().any(|v| *v < crate::METHODS)).then(method::spoken),
             protocol,
             runtime: wire::Runtime {
                 release: "7.0.0".into(),
@@ -996,8 +997,8 @@ mod tests {
         };
         let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Offered 24 alone, the runtime declares its methods too.
-        for (offered, picked) in [(vec![24], 24), (vec![23], 23)] {
+        // Offered 25 alone, the runtime declares its methods too.
+        for (offered, picked) in [(vec![25], 25), (vec![24], 24), (vec![23], 23)] {
             let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
@@ -1023,8 +1024,8 @@ mod tests {
             let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
             let models = client.ask::<method::Models>(&wire::Empty {}).await;
             let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
-            // The Lister has no `host/status`: at 23 it is sent and not found; at 24 it is
-            // not declared, so it is not sent.
+            // The Lister has no `host/status`: at 23 and 24 it is sent and not found; at 25 it
+            // is not declared, so it is not sent.
             assert!(
                 matches!(host_status, Err(CallError::Unknown)),
                 "{host_status:?}"
@@ -1046,8 +1047,8 @@ mod tests {
                 panic!("{odd:?}");
             };
             assert_eq!(gone.evidence.line, "no such conversation");
-            // A word that the reader does not know stays verbatim at 24; at 23 it goes out as
-            // the method's catch-all.
+            // A word that the reader does not know stays verbatim at 25; at 23 and 24 it goes
+            // out as the method's catch-all.
             let odd_word = if picked >= crate::OUTCOMES {
                 Word::Unknown("cosmic-ray".into())
             } else {
@@ -1076,7 +1077,8 @@ mod tests {
                     raw,
                     json!({
                         "models": [{"model": "pro", "label": "Gemini 3 Pro", "vendor": "google",
-                                    "vendor_model": "gemini-3-pro", "levels": ["high"]}],
+                                    "vendor_model": "gemini-3-pro", "levels": ["high"],
+                                    "access": "maker"}],
                         "identities": [
                             {
                                 "vendor": "google",
@@ -1107,7 +1109,7 @@ mod tests {
             } else {
                 assert!(matches!(capacity, Err(CallError::Unknown)), "{capacity:?}");
                 assert_eq!(quota.unwrap(), Lister::quota());
-                // `models` is of 23: sent, and the Lister has none.
+                // `models` is of 23 and 24: sent, and the Lister has none.
                 assert!(matches!(models, Err(CallError::Unknown)), "{models:?}");
                 assert_eq!((&gone.word, gone.layer), (&Word::NotFound, Layer::Session));
             }

@@ -1,4 +1,4 @@
-# The program protocol, version 24
+# The program protocol, version 25
 
 This document is the one contract between Steery's runtime (`steery`) and every **driver**
 and **adapter**. It is also the contract between the control of the runtime and a remote
@@ -75,13 +75,13 @@ Three rules apply to every program:
   **Bytes** are base64 (standard alphabet, padded).
 - **A refusal** is a JSON-RPC error with code `-32001`. Its `data` is an **Outcome** (§8):
   `{"word", "layer", "handed", "evidence": {"line", …}}`. The word is one of §8, and every
-  method can refuse with any of them. A program that picked 23 says
+  method can refuse with any of them. A program that picked 23 or 24 says
   `data: {"refused": <word>, "line"?: <one line for a person>}` with a word of 23 (§8). Each
   side reads only the shape of the version that the program picked: the other shape is a
   fault of the program. The runtime reads any other error as an outcome of layer `unknown`.
-- **Unknown method:** code `-32601`. A runtime sends a driver that picked 24 only the methods
-  that it declares (§3.1); it reads this code as `act-unsupported`. Under 23 it reads it as
-  `selection-unsupported`.
+- **Unknown method:** code `-32601`. A runtime sends a driver that picked 25 only the methods
+  that it declares (§3.1); it reads this code as `act-unsupported`. Under 23 and 24 it reads
+  it as `selection-unsupported`.
 - **A bad request:** code `-32600`. A program answers it to these:
   - a line that is not JSON or is over 16 MiB
   - a request sent before `initialize` is answered
@@ -107,10 +107,10 @@ answer to `initialize`.
 
 `protocol` lists the versions that the runtime speaks. `settings` holds the values that the
 person gave for the settings that the program declared (§3.4), and nothing else.
-`methods?` (version 24) is `{method: version}`: each driver method of §4, and `outcome` (the
+`methods?` (version 25) is `{method: version}`: each driver method of §4, and `outcome` (the
 shape of an Outcome and its Evidence, §8), with the newest version of each that the runtime
-speaks. The runtime sends it only where it offers no version below 24, since a program of 23
-refuses a field that it does not know. Absent: the runtime speaks version 1 of each.
+speaks. The runtime sends it only where it offers no version below 25, since a program of 23
+or 24 refuses a field that it does not know. Absent: the runtime speaks version 1 of each.
 
 The answer is `{protocol, program, harness | machine, settings}`. It names one version: the
 newest offered version that the program speaks (`steery_sdk::pick`). Thus a program on
@@ -118,11 +118,11 @@ version 4 answers 3 to a runtime that offers only 3. The runtime closes a progra
 a version that the runtime did not offer. It asks a program only the methods of the version
 that the program named.
 
-**Method versions** (version 24). A driver declares its own `methods` (§3.1). For each method,
+**Method versions** (version 25). A driver declares its own `methods` (§3.1). For each method,
 and for `outcome`, the two sides agree on the lower of the two versions that they declare
 (`steery_sdk::method::agreed`). A method that one side does not declare is not asked. Each
 side sends only the fields of the agreed version, and each shape stays strict at its version.
-Protocol 24 has version 1 of every method and of `outcome`. `program` is
+Protocol 25 has version 1 of every method and of `outcome`. `program` is
 `{id, kind, release, label, short, tint?, mark?}`:
 
 - `id` is lowercase kebab-case, at most 64 characters. For a driver, it is what
@@ -184,8 +184,8 @@ from nothing else. These surfaces are its apps, its web pages and its cards.
 | `facts` | What the holder rule and offers read, below. |
 | `hooks` | Every moment of the harness that the runtime reads (§4.1): `[Hook]`. |
 | `bare?` | The driver maps `start`'s `bare` (§4.2) for each act. Absent: false, and the runtime sends no `bare` (version 16). |
-| `methods` | (version 24) `{method: version}`: each method of §4 that the driver answers, and `outcome`, with the newest version of each that the driver speaks (`{"capacity": 1, "outcome": 1, "start": 1}`). The sides agree on the lower of their two versions (§3, method versions). It declares only methods of §4 and `outcome`, never `models` or `quota`, and at least the methods that every driver of its levels answers (`HarnessInfo::required`): `outcome`, `setup/plan`, `sessions/list`, `sessions/locate`; with `drive`, `held`, `idle`, `capacity`, `start`, `turn/read`, and `stop` unless its door is `plugin`; with a door of the harness's own, `say` and `pick`. A driver that picked 23 declares none, and is asked every method of its levels. |
-| `preset?` | (version 24) The driver passes `start`'s `session_key` to its harness as the id of the new conversation, so `named` is that key. Absent: false. The harness names its own conversation, and the runtime maps the turn to its backing. |
+| `methods` | (version 25) `{method: version}`: each method of §4 that the driver answers, and `outcome`, with the newest version of each that the driver speaks (`{"capacity": 1, "outcome": 1, "start": 1}`). The sides agree on the lower of their two versions (§3, method versions). It declares only methods of §4 and `outcome`, never `models` or `quota`, and at least the methods that every driver of its levels answers (`HarnessInfo::required`): `outcome`, `setup/plan`, `sessions/list`, `sessions/locate`; with `drive`, `held`, `idle`, `capacity`, `start`, `turn/read`, and `stop` unless its door is `plugin`; with a door of the harness's own, `say` and `pick`. A driver that picked 23 or 24 declares none, and is asked every method of its levels. |
+| `preset?` | (version 25) The driver passes `start`'s `session_key` to its harness as the id of the new conversation, so `named` is that key. Absent: false. The harness names its own conversation, and the runtime maps the turn to its backing. |
 
 `facts` is:
 
@@ -843,16 +843,16 @@ An empty Answer says nothing. `hook/answer` turns it into what the harness reads
 
 ### 4.2 Drive
 
-The Refusals column holds the words of a driver that picked 23. From 24 on, every method can
-refuse with any word of §8, as an Outcome.
+The Refusals column holds the words of a driver that picked 23 or 24. From 25 on, every
+method can refuse with any word of §8, as an Outcome.
 
 | Method | Params | Result | Refusals |
 |---|---|---|---|
 | `held` | `{external_id}` | a Holder, or `{look: {transcripts, strays, beyond?}}` | none |
 | `idle` | `{external_id}` | `{sample?: Sample}` | none |
-| `capacity` | `{}` | `{models: [Model], identities: [Identity], watch: [path]}` (version 24) | any |
-| `models` | `{}` | `{models: [Model], unlisted?: {thinking}, watch: [path], signed_in?: bool, signed_in_at?: time}` (23 only) | `no-binary`, `refused` |
-| `quota` | `{}` | `{groups: [QuotaGroup]}` (versions 22 and 23) | `no-binary`, `refused` |
+| `capacity` | `{}` | `{models: [Model], identities: [Identity], watch: [path]}` (version 25) | any |
+| `models` | `{}` | `{models: [Model], unlisted?: {thinking}, watch: [path], signed_in?: bool, signed_in_at?: time}` (23 and 24 only) | `no-binary`, `refused` |
+| `quota` | `{}` | `{groups: [QuotaGroup]}` (versions 22 to 24) | `no-binary`, `refused` |
 | `start` | `{act, session_key?, external_id?, cwd, folder, worktree, model?, thinking?, reads, bare?}` | `{argv, env, cwd, stdin: "words" \| "none" \| "held", inbox}` | `not-found`, `no-place`, `model-missing`, `selection-unsupported`, `no-binary`, `start-failed` |
 | `turn/read` | `{turn, stream: "stdout" \| "stderr", line, delivery?}` | `{named?, took?, stage?, outcome?, ended?: {state, outcome?, account?, vendor_model?, error?}, refused?, events: [Event], title?}` | none |
 | `stop` | `{external_id, holder, say?}` | `{stopped, proof?}` | `not-stopped`, `other-turn` |
@@ -906,15 +906,15 @@ if_unheld}`:
   - runs as a stray, where `held` says `strays`
 
   The runtime checks this before it uses the sample.
-- `account` and `vendor_model` (version 24) are the account that the conversation runs on
+- `account` and `vendor_model` (version 25) are the account that the conversation runs on
   and the vendor's id of its model, as `capacity` names them, where the harness says them.
 
 With no `sample`, the driver cannot say. Unknown is never idle.
 
 **`models`.** A **Model** is `{provider?, model, label?, thinking: [string], cost?, runs?:
-[string]}`. The default model of the harness comes first. `model` is as the harness spells
-it. `thinking` is its levels, in the harness's own words. `cost` is US dollars for each
-million input tokens, where the harness says it.
+[string], access?}`. The default model of the harness comes first. `model` is as the
+harness spells it. `thinking` is its levels, in the harness's own words. `cost` is US
+dollars for each million input tokens, where the harness says it.
 
 `runs` (version 23) says, where the model is an alias, the models that it runs: each in the
 harness's own word for that model or its family. Claude Code's `opusplan` runs `opus` and
@@ -923,6 +923,22 @@ itself, as a concrete id does. The server reads an alias that runs one model as 
 and an alias that runs more than one as no other model: so it never moves a session to an
 alias that runs a weaker model part of the time, and it reads two aliases of one model on one
 harness as one place to run. A driver says `runs` only where it picked 23 or newer.
+
+`access` (version 24) says whose road the harness reaches the model by, as the harness's own
+configuration says it. Only the harness knows which of its providers is which, so its driver
+says it, and the server reads no provider's name:
+
+- `maker`: the model's maker's own service, on the person's plan or key with that maker.
+  Anthropic's for Claude: Claude Code on a Claude plan or key, omp's and pi's `anthropic`.
+- `configured`: a provider that the person defined, or gave an address of their own, in the
+  harness's own configuration: a company's gateway (`ANTHROPIC_BASE_URL`, a provider with a
+  `baseUrl` in omp's `models.yml`), a local proxy.
+- `third_party`: a service of another company that the harness reaches the model through:
+  GitHub Copilot, Google Vertex AI or Antigravity, Amazon Bedrock, OpenRouter, Cursor. A
+  provider that the driver does not know as its model's maker's is this one.
+
+Absent: the driver cannot tell. A driver says `access` only where it picked 24 or newer; at
+25 it says it on `capacity`'s Model.
 
 - `unlisted` says that the harness also runs models that it does not list. The runtime
   offers such a model, seen in a conversation, with `unlisted.thinking`.
@@ -948,8 +964,8 @@ harness as one place to run. A driver says `runs` only where it picked 23 or new
   `refused`, with the line of the harness, for a list that it cannot read (its person must
   sign in first). The runtime keeps the last list.
 
-**`quota`** (versions 22 and 23) says what the accounts of the harness have left. The runtime
-sends it only to a driver that picked 22 or 23. A **QuotaGroup** is `{group, models, account?,
+**`quota`** (versions 22 to 24) says what the accounts of the harness have left. The runtime
+sends it only to a driver that picked 22, 23 or 24. A **QuotaGroup** is `{group, models, account?,
 state, windows, retry_at?}`. It names one allowance of one account:
 
 - `group` is the name that the vendor gives the allowance (`gemini`, `3p`).
@@ -972,14 +988,14 @@ answers `available` with no `windows`. The driver refuses `no-binary` for a harn
 not on this machine. It refuses `refused`, with the line of the harness, for a count that it
 cannot read.
 
-**`capacity`** (version 24) replaces `models` and `quota`: the models that the harness runs
+**`capacity`** (version 25) replaces `models` and `quota`: the models that the harness runs
 here, and each account that it can run them on. The runtime asks it of a driver that picked
-24, and never asks such a driver `models` or `quota`. It asks again when a file of `watch`
+25, and never asks such a driver `models` or `quota`. It asks again when a file of `watch`
 changes, and at least every 5 minutes. It reports every installed harness of each host: an
 answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
 
 - A **Model** is `{model, label?, vendor?, vendor_model?, levels: [string], runs?: [string],
-  cost?}`. The default model of the harness comes first. `model` is as the harness spells it,
+  cost?, access?}`. The default model of the harness comes first. `model` is as the harness spells it,
   which `start` and `pick` take. `label` is its name as a person reads it, as `models` gave it
   (`Opus to plan, Sonnet to work`); absent, a person reads `model`. `vendor` serves it, a
   lowercase token (`[a-z0-9-]+`:
@@ -989,7 +1005,8 @@ answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
   a run's `ended.vendor_model` names it later. A model with no vendor maps to no bucket, so
   its allowance reads `unknown`. `levels` are its thinking levels, in the harness's own
   words. `runs` names, by `vendor_model`, the models that an alias runs. Absent: it runs
-  itself. `cost` is US dollars for each million input tokens.
+  itself. `cost` is US dollars for each million input tokens. `access` is whose road the
+  harness reaches the model by, as `models` says it (24); absent where the driver cannot tell.
 - An **Identity** is `{vendor, account, signed_in, signed_in_at?, buckets: [Bucket]}`: one
   account of the harness at one vendor.
   - `account` is `{hash, kind}`, or `null` where the harness names no account: then it is
@@ -1024,7 +1041,7 @@ A conversation's model is the model that a turn continues it on. A helper that t
 runs beside the conversation (a sub-agent, a model that sketches for it) runs on a model that
 is never the conversation's. Each `model` that a driver says of a conversation is its own:
 a `model` event, a sample's `model` and a LiveState's `model` (§4.3). Mid-turn, the runtime
-takes a model that `models` (24: `capacity`) does not list as a helper's, and reads the
+takes a model that `models` (25: `capacity`) does not list as a helper's, and reads the
 conversation's model from its next witness.
 
 **`start`** starts nothing: it answers a launch plan. The runtime made the `folder` of the
@@ -1049,8 +1066,8 @@ only tool is a shell, to run `steery`. Steery's own door and hooks stay. A drive
 the harness's own flags for a new conversation, a fork and a continue alike. The runtime
 sends `bare` only to a driver that picked 16 or newer and says `bare: true` in `initialize`.
 
-`session_key` (version 24) is the idempotency key of the backing that the turn starts: a
-uuid. The runtime sends it to every driver that picked 24. A second `start` with the same key
+`session_key` (version 25) is the idempotency key of the backing that the turn starts: a
+uuid. The runtime sends it to every driver that picked 25. A second `start` with the same key
 finds the conversation that the first one made (`sessions/locate`, or the preset id), and
 starts no second one. A driver that says `preset` (§3.1) gives the key to its harness as the
 id of a new conversation, so `named` is the key. Another driver lets the harness name its
@@ -1070,7 +1087,7 @@ runtime then does these steps:
 2. It writes more words for the running turn.
 3. It closes its writing side.
 4. It reads one line back: `heard` where the harness took the words, or else the harness's
-   words. The runtime reads the harness's words as it reads `refused` (24: an outcome of
+   words. The runtime reads the harness's words as it reads `refused` (25: an outcome of
    layer `unknown`).
 
 A refused connection means that the turn ends now.
@@ -1084,20 +1101,20 @@ restart. Thus a driver can keep state across lines.
   It is true on the line that shows that the harness took the words that carry `delivery`.
 - `ended` is how the turn ends, where this line says so. A later line can change it, but a
   line written after the end says nothing.
-- `refused` (23 only) is the refusal word that a line of standard error means.
-- `stage` (version 24) is how far the launch got, where this line shows a step: `spawned`,
+- `refused` (23 and 24 only) is the refusal word that a line of standard error means.
+- `stage` (version 25) is how far the launch got, where this line shows a step: `spawned`,
   `authenticating`, `listed`, `named`, `took`, or `{"waiting": {"why"}}` where the harness
   waits on something, said in one line. Each stage renews the lease of the backing that the
   turn starts.
-- `outcome` (version 24) is the Outcome (§8) that this line says, typed once by the driver.
+- `outcome` (version 25) is the Outcome (§8) that this line says, typed once by the driver.
   It takes the place of `refused`.
-- `ended`'s `outcome` (version 24) is why the turn failed or was interrupted. The end state
+- `ended`'s `outcome` (version 25) is why the turn failed or was interrupted. The end state
   of the harness decides it; no timer of the driver does. `ended`'s `account` and
-  `vendor_model` (version 24) are what the turn ran on, where the harness names them.
-  `ended`'s `error` is of 23 alone: 24 says it as `outcome.evidence.line`. At 24, a line
-  that says `refused` or `ended.error` does not decode; at 23, a line or a sample that says a
-  field of 24 does not either. `steery_sdk::wire::said_in` leaves those fields out for a
-  program that picked 23, and `wire::check_said` reads them.
+  `vendor_model` (version 25) are what the turn ran on, where the harness names them.
+  `ended`'s `error` is of 23 and 24 alone: 25 says it as `outcome.evidence.line`. At 25, a
+  line that says `refused` or `ended.error` does not decode; at 23 and 24, a line or a sample
+  that says a field of 25 does not either. `steery_sdk::wire::said_in` leaves those fields out
+  for a program that picked 23 or 24, and `wire::check_said` reads them.
 
 The runtime reads a turn as taken when the turn is named. The exception is a turn whose
 lines said `took: false` and never `true`. Until the runtime reads the turn as taken, its
@@ -1228,7 +1245,7 @@ door carries:
 | `retry?` | `{attempt, of?, error?}`: while the harness waits to retry, the try that failed. `attempt` is which try it was (the first is 1). `of` is how many tries the harness makes before it stops. `error` is what went wrong, in its own words (at most 600 characters). Absent where the harness said nothing of it. |
 | `jobs` | Background work that runs in the process and ends with it: jobs that it runs and results that wait to be told. Absent: none. |
 | `model?`, `thinking?`, `context_left?` | What it runs on now. `context_left` is the share of its context window that is left. |
-| `account?`, `vendor_model?` | (version 24) The account that it runs on and the vendor's id of `model`, as `capacity` names them. |
+| `account?`, `vendor_model?` | (version 25) The account that it runs on and the vendor's id of `model`, as `capacity` names them. |
 | `calls` | `[{id, tool, since, children: [{id, tool}], jobs?: [{label, since, output?, output_at?}]}]`: the top-level calls that run, oldest first, with the calls that run inside each. Each `tool` is named as a Call names it (§4.1). Steery's own tools are `mcp__steery__<tool>`. `jobs`: the background jobs that a call waits on and that still run, oldest first, at most 8. `label` is what the harness calls the job (often its command, at most 120 characters). `since` is when it began. `output` is its newest line of output or its stage (at most 200 characters). `output_at` is when that line last changed. Absent: none. |
 | `ended` | `[{id, at}]`: top-level calls that ended lately, oldest first, at most 64. Their times are the true ends of the calls, and they win over the times of a transcript. |
 | `dialog?` | `{kind: select \| confirm \| input \| editor \| custom, title, since}`: the harness's own dialog, open in front of the person. |
@@ -1432,8 +1449,8 @@ ids. The plugin forgets an answer refused with a word other than `no-answer`.
 
 ## 5. Adapter methods
 
-The Refusals columns of this section hold the words of an adapter that picked 23. An adapter
-that picked 24 refuses with an Outcome (§8) of layer `machine`. A host that is not there is
+The Refusals columns of this section hold the words of an adapter that picked 23 or 24. An
+adapter that picked 25 refuses with an Outcome (§8) of layer `machine`. A host that is not there is
 `no-place`, never `gone` (which only a driver's lookup in its harness's store says). A vendor
 that refuses says why: `signed-out` for a key that it refused, `limited` for a quota, else
 `unavailable`; `refused-request` is only a model's refusal. The host channel (§6) keeps its
@@ -1885,7 +1902,7 @@ declined. It exits 2 when the consent is still to give.
   - a method that the program does not have
   - its shutdown
 
-  A read can get a refusal word that its method lists (§4–§6), or under 24 any word of §8.
+  A read can get a refusal word that its method lists (§4–§6), or under 25 any word of §8.
   The check takes that refusal as an answer, and says the word and the line. Any other word
   fails the check.
   `--setting NAME[=VALUE]` passes a setting. `NAME` alone takes its value from the
@@ -1953,12 +1970,12 @@ itself (`Word::Unknown`) with layer `unknown`, never as another word, and reache
 `unclassified` is a word of the vocabulary: the program knows that it cannot classify the
 failure. The runtime says `no-answer` and `offline` at layer `transport`.
 
-**Version 23** has no Outcome. A program that picked it refuses with `{refused, line?}`, and
-its words are those above that 23 had, and these, which 24 removes: `harness-busy`,
-`not-found`, `held`, `no-session` and `refused`. A program that picked 24 says one of them
-as an unknown word, at layer `unknown`, never as the 24 word that replaced it; a reader of
-24 decodes it so. `steery_sdk::serve` writes a refusal of a program that picked 23 in the
-shape of 23, with the words of the method's Refusals column alone (`Word::said_in_23`): a
+**Versions 23 and 24** have no Outcome. A program that picked one of them refuses with
+`{refused, line?}`, and its words are those above that 23 had, and these, which 25 removes:
+`harness-busy`, `not-found`, `held`, `no-session` and `refused`. A program that picked 25
+says one of them as an unknown word, at layer `unknown`, never as the 25 word that replaced
+it; a reader of 25 decodes it so. `steery_sdk::serve` writes a refusal of a program that
+picked 23 or 24 in the shape of 23, with the words of the method's Refusals column alone (`Word::said_in_23`): a
 word that the column has goes as itself; another goes as the nearest word of the column
 (`gone` as `not-found`, `busy` as `harness-busy` or `held`, `unavailable` as `limited` or
 `offline`, `act-unsupported` as `selection-unsupported`, `harness-outdated` and
@@ -1995,21 +2012,22 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 24. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 25. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. A change to the transport, to `initialize` or to the vocabulary gets a new
-protocol number. From 24, a change to one method's shape, or to the Outcome's, is a new
+protocol number. From 25, a change to one method's shape, or to the Outcome's, is a new
 version of that method or of `outcome`, which the sides agree on (§3, method versions),
 never a new protocol number. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`):
-23 and 24. SDK 24.1.0 drops 23. The versions before 23 are no longer offered.
+23, 24 and 25. SDK 25.1.0 drops 23 and 24. The versions before 23 are no longer offered.
 
-- **Version 24** is version 23 with the reconciler's driver wire. A driver that picked 23
-  gets and says none of it, and keeps the shapes of 23.
+- **Version 25** is version 24 with the reconciler's driver wire. A driver that picked 23 or
+  24 gets and says none of it, and keeps the shapes of 24.
   - One Outcome (§8) for every refusal of every method, and for a failed turn
     (`turn/read`'s `outcome`, `ended`'s `outcome`), with one vocabulary of words.
   - `capacity` (§4.2) in place of `models` and `quota`, with `account` and
-    `vendor_model` on `ended`, a Sample and a LiveState.
+    `vendor_model` on `ended`, a Sample and a LiveState. A capacity Model keeps 24's
+    `access`.
   - A harness's `methods` and `preset` (§3.1), and the runtime's `methods` (§3): the sides
     agree on each method's version, and the runtime sends only declared methods.
   - `start`'s `session_key` and `turn/read`'s `stage` (§4.2).
@@ -2017,6 +2035,9 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
   It removes: the methods `models` and `quota`; the words `refused`, `not-found`,
   `harness-busy`, `held` and `no-session`; the shape `{refused, line?}`; `turn/read`'s
   `refused` and `ended`'s `error`.
+- **Version 24** is version 23 with whose road a harness reaches a model (§4.2): a Model's
+  `access`. Nothing else changed. A driver that picked 23 or older says none, and the server
+  reads that it cannot tell.
 - **Version 23** is version 22 with what an alias runs (§4.2): a Model's `runs`. Nothing
   else changed. A driver that picked 22 or older says none, and the runtime reads each model
   as running itself.

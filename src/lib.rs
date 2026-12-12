@@ -36,16 +36,19 @@ use tokio::sync::mpsc;
 
 /// Each protocol version that this crate speaks, oldest first (PROTOCOL.md §10):
 ///
-/// - 23 is the last version before the reconciler. A program that picked it says the words
-///   of 23 ([`refusal::ONLY_23`]) and is asked `models` and `quota`.
-/// - 24 is 23 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
+/// - 23 is the oldest version still offered. A program that picked it says the words of 23
+///   ([`refusal::ONLY_23`]) and is asked `models` and `quota`.
+/// - 24 is 23 with whose road a harness reaches a model by (a model's `access`). Nothing else
+///   changed: a program that picked it also says the words of 23 and is asked `models` and
+///   `quota`.
+/// - 25 is 24 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
 ///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
 ///   `start`'s `session_key`.
 ///
 /// A program answers with the newest of these that the runtime offers. Each constant below
 /// names the version that added what it gates. The versions before 23 are no longer offered:
 /// their constants say only when a shape came.
-pub const PROTOCOLS: &[u32] = &[23, 24];
+pub const PROTOCOLS: &[u32] = &[23, 24, 25];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.
@@ -132,21 +135,26 @@ pub const HOST_STATUS: u32 = 22;
 /// `Model` rejects the whole list for it, and the runtime reads each model as running itself.
 pub const MODEL_RUNS: u32 = 23;
 
+/// The first version in which a model that `models` lists can say `access`: whose road the
+/// harness reaches it by (PROTOCOL.md §4.2). A driver that picked an older version says none,
+/// whose `Model` rejects the whole list for it, and the runtime knows nothing of the road.
+pub const MODEL_ACCESS: u32 = 24;
+
 /// The first version in which a refusal is an [`refusal::Outcome`] of the one vocabulary
 /// ([`refusal::ALL`]), valid on every method, and in which `turn/read` and `ended` can say an
 /// `outcome` (PROTOCOL.md §2, §8). A program that picked an older version refuses with
 /// `{refused, line?}` ([`serve`] writes that shape for it) and says no `outcome`.
-pub const OUTCOMES: u32 = 24;
+pub const OUTCOMES: u32 = 25;
 
 /// The first version in which a driver answers `capacity` (PROTOCOL.md §4.2), and is no longer
 /// asked `models` or `quota`; and in which `ended`, a `Sample` and a `LiveState` can say
 /// `account` and `vendor_model`.
-pub const CAPACITY: u32 = 24;
+pub const CAPACITY: u32 = 25;
 
 /// The first version in which a driver declares its methods and `preset` (PROTOCOL.md §3.1),
 /// `start` carries `session_key`, and `turn/read` says a `stage` (§4.2). The runtime sends a
 /// driver that picked it only the methods that it declares.
-pub const METHODS: u32 = 24;
+pub const METHODS: u32 = 25;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.

@@ -1,5 +1,5 @@
 //! The one vocabulary of refusal words, and the [`Outcome`] that carries a word with its layer
-//! and evidence (PROTOCOL.md §8). Every method of protocol 24 can refuse with any word of
+//! and evidence (PROTOCOL.md §8). Every method of protocol 25 can refuse with any word of
 //! [`ALL`]. The server decides what each `(layer, word)` does; a program only states it.
 
 use serde::{Deserialize, Serialize};
@@ -8,21 +8,21 @@ use crate::wire::Kind;
 use crate::wire::capacity::{Account, vendor_opt};
 
 /// Each word: its const, its [`Word`] variant, the [`Layer`] and [`Handed`] that it says when the
-/// program gives no other, and whether it is a word of protocol 24 or of 23 alone.
+/// program gives no other, and whether it is a word of protocol 25 or of 23 and 24 alone.
 macro_rules! vocabulary {
     (
-        24: $( $(#[$doc:meta])* $variant:ident = $name:ident $text:literal, $layer:ident, $handed:ident; )*
+        25: $( $(#[$doc:meta])* $variant:ident = $name:ident $text:literal, $layer:ident, $handed:ident; )*
         23: $( $(#[$doc23:meta])* $variant23:ident = $name23:ident $text23:literal, $layer23:ident; )*
     ) => {
         $( $(#[$doc])* pub const $name: &str = $text; )*
         $( $(#[$doc23])* pub const $name23: &str = $text23; )*
 
-        /// Every word of protocol 24, valid on every method.
+        /// Every word of protocol 25, valid on every method.
         pub const ALL: &[&str] = &[$($name),*];
 
-        /// The words of protocol 23 that 24 does not have. A program that picked 23 still says
-        /// them, and they decode as their own [`Word`]. From 24 on they decode as
-        /// [`Word::Unknown`].
+        /// The words of protocol 23, which 24 keeps, that 25 does not have. A program that
+        /// picked 23 or 24 still says them, and they decode as their own [`Word`]. From 25 on
+        /// they decode as [`Word::Unknown`].
         pub const ONLY_23: &[&str] = &[$($name23),*];
 
         /// A refusal word. A word that the reader does not know is [`Word::Unknown`], never an
@@ -77,8 +77,8 @@ macro_rules! vocabulary {
                 }
             }
 
-            /// Whether protocol 24 has the word.
-            fn of_24(&self) -> bool {
+            /// Whether protocol 25 has the word.
+            fn of_25(&self) -> bool {
                 matches!(self, $( Self::$variant )|*)
             }
         }
@@ -86,7 +86,7 @@ macro_rules! vocabulary {
 }
 
 vocabulary! {
-    24:
+    25:
     /// An account's allowance is used up for now.
     Limited = LIMITED "limited", Account, No;
     /// The provider is down or overloaded (a 503, a 529).
@@ -140,12 +140,12 @@ vocabulary! {
     Unclassified = UNCLASSIFIED "unclassified", Unknown, No;
 
     23:
-    /// A live writer is in the conversation (23; 24 says `busy`).
+    /// A live writer is in the conversation (23; 25 says `busy`).
     HarnessBusy = HARNESS_BUSY "harness-busy", Session;
-    /// The store of the harness has no conversation with this id (23; 24 says `gone`).
+    /// The store of the harness has no conversation with this id (23; 25 says `gone`).
     NotFound = NOT_FOUND "not-found", Session;
     /// A writer that the runtime did not start is in the conversation, and it has no door
-    /// (23; 24 says `busy`).
+    /// (23; 25 says `busy`).
     Held = HELD "held", Session;
     /// The turn ended, and its harness did not name a conversation (23).
     NoSession = NO_SESSION "no-session", Harness;
@@ -154,7 +154,7 @@ vocabulary! {
 }
 
 impl Word {
-    /// The words of 23 that stand for this word, nearest first. Each 24 word that 23 also has
+    /// The words of 23 that stand for this word, nearest first. Each 25 word that 23 also has
     /// stands for itself.
     fn stand_ins_23(&self) -> &[&'static str] {
         match self {
@@ -188,8 +188,8 @@ impl Word {
         }
     }
 
-    /// The word as a program that picked 23 says it, as a refusal of a method whose 23 words
-    /// are `refuses` ([`crate::method::Method::REFUSES`]): the nearest word of 23 that the
+    /// The word as a program that picked 23 or 24 says it, as a refusal of a method whose 23
+    /// words are `refuses` ([`crate::method::Method::REFUSES`]): the nearest word of 23 that the
     /// method lists, else the method's catch-all ([`catch_all_23`]). A driver never chooses a
     /// word by its pick. Where `refuses` is none (no request of the protocol), the nearest
     /// word of 23, else `refused`.
@@ -205,10 +205,10 @@ impl Word {
         }
     }
 
-    /// The word as a program that picked 24 says it: a word of 23 alone goes out as an unknown
-    /// word, never as the 24 word that replaced it.
-    fn said_in_24(&self) -> Self {
-        if self.of_24() {
+    /// The word as a program that picked 25 says it: a word of 23 alone goes out as an unknown
+    /// word, never as the 25 word that replaced it.
+    fn said_in_25(&self) -> Self {
+        if self.of_25() {
             self.clone()
         } else {
             Self::Unknown(self.as_str().to_owned())
@@ -238,7 +238,7 @@ impl Serialize for Word {
     }
 }
 
-/// A word in an [`Outcome`] reads as protocol 24 reads it: the outcome is a shape of 24 alone.
+/// A word in an [`Outcome`] reads as protocol 25 reads it: the outcome is a shape of 25 alone.
 impl<'de> Deserialize<'de> for Word {
     fn deserialize<D: serde::Deserializer<'de>>(given: D) -> Result<Self, D::Error> {
         let text = String::deserialize(given)?;
@@ -407,7 +407,7 @@ impl Evidence {
 }
 
 /// The one typed result of a failed act (PROTOCOL.md §8): the word, whose matter it is, whether
-/// the words went in, and what it rests on. A refusal of protocol 24 is one, and so is the end
+/// the words went in, and what it rests on. A refusal of protocol 25 is one, and so is the end
 /// of a turn that failed. An outcome whose word the reader does not know reads at layer
 /// `unknown`, whatever layer it says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -460,7 +460,7 @@ impl Outcome {
         }
     }
 
-    /// The refusal of a program that picked 23: `{refused, line?}`. An absent word is
+    /// The refusal of a program that picked 23 or 24: `{refused, line?}`. An absent word is
     /// `refused`, as 23 reads it.
     pub fn read_23(word: Option<&str>, line: Option<String>) -> Self {
         let word = word.map_or(Word::Refused, |word| Word::read(word, crate::OUTCOMES - 1));
@@ -483,11 +483,11 @@ impl Outcome {
     }
 
     /// The `data` of a refusal by a program that picked `protocol`, of a method whose 23 words
-    /// are `refuses`: the outcome itself from 24, with a word of 23 alone said as unknown;
+    /// are `refuses`: the outcome itself from 25, with a word of 23 alone said as unknown;
     /// `{refused, line?}` before.
     pub(crate) fn data(&self, protocol: u32, refuses: Option<&[&str]>) -> serde_json::Value {
         if protocol >= crate::OUTCOMES {
-            let word = self.word.said_in_24();
+            let word = self.word.said_in_25();
             let layer = match word {
                 Word::Unknown(_) => Layer::Unknown,
                 _ => self.layer,

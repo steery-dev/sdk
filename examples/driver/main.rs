@@ -38,7 +38,7 @@ impl Example {
 impl Program for Example {
     fn initialize(&self, params: &wire::InitializeParams) -> Result<wire::Initialized, Error> {
         let protocol = steery_sdk::pick(&params.protocol)
-            .ok_or_else(|| Error::invalid("this driver speaks protocols 23 and 24"))?;
+            .ok_or_else(|| Error::invalid("this driver speaks protocols 23, 24 and 25"))?;
         let _ = self.home.set(params.home.clone());
         Ok(wire::Initialized {
             protocol,
@@ -91,7 +91,7 @@ impl Program for Example {
                 hooks: Vec::new(),
                 bare: false,
                 preset: false,
-                // From protocol 24 the runtime asks only what a driver declares.
+                // From protocol 25 the runtime asks only what a driver declares.
                 methods: [
                     method::OUTCOME,
                     method::SETUP_PLAN,

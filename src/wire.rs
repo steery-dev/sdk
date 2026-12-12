@@ -30,9 +30,9 @@ pub struct InitializeParams {
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
     /// Each method, and `outcome`, with the newest version of it that the runtime speaks
-    /// (version 24, [`crate::method::spoken`]). The runtime sends it only where it offers no
-    /// version below 24: a program of 23 refuses a field that it does not know. Absent: the
-    /// runtime speaks version 1 of each.
+    /// (version 25, [`crate::method::spoken`]). The runtime sends it only where it offers no
+    /// version below 25: a program of 23 or 24 refuses a field that it does not know. Absent:
+    /// the runtime speaks version 1 of each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub methods: Option<BTreeMap<String, u32>>,
 }
@@ -100,7 +100,7 @@ impl Initialized {
     /// The answer as the runtime of its `protocol` reads it. Before version 17
     /// ([`crate::WORDS`]), a harness says `reads_skills: bool` in place of `skill`: true for
     /// a skill that the harness itself reads (`listed`, `prompt`). Before version 21
-    /// ([`crate::TASTE`]), a harness says no `taste`. Before version 24 ([`crate::METHODS`]),
+    /// ([`crate::TASTE`]), a harness says no `taste`. Before version 25 ([`crate::METHODS`]),
     /// it says no `methods` and no `preset`.
     pub fn said(&self) -> Result<serde_json::Value, serde_json::Error> {
         let mut said = serde_json::to_value(self)?;
@@ -245,7 +245,7 @@ impl HarnessInfo {
         Ok(())
     }
 
-    /// Each method that every driver of these levels and door answers at 24, and `outcome`:
+    /// Each method that every driver of these levels and door answers at 25, and `outcome`:
     /// `setup/plan`, `sessions/list`, `sessions/locate`; with `drive`, `held`, `idle`,
     /// `capacity`, `start`, `turn/read`, and `stop` unless the door is the plugin's; with a door
     /// of the harness's own, `say` and `pick`.
@@ -276,7 +276,7 @@ impl HarnessInfo {
         required
     }
 
-    /// The rules of `methods` at 24: each name is a method of a driver ([`crate::method::DRIVER`])
+    /// The rules of `methods` at 25: each name is a method of a driver ([`crate::method::DRIVER`])
     /// or `outcome`, at version 1 or newer, and every method that [`Self::required`] names is
     /// there.
     fn check_methods(&self) -> Result<(), String> {
@@ -284,7 +284,7 @@ impl HarnessInfo {
         for (name, version) in &self.methods {
             if name != method::OUTCOME && !method::DRIVER.contains(&name.as_str()) {
                 return Err(format!(
-                    "the driver declares `{name}`, which no driver of protocol 24 answers"
+                    "the driver declares `{name}`, which no driver of protocol 25 answers"
                 ));
             }
             if *version == 0 {
@@ -514,15 +514,15 @@ pub struct HarnessInfo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bare: bool,
     /// The driver passes `start`'s `session_key` to its harness as the id of a new
-    /// conversation, so `named` is that key (version 24, [`crate::METHODS`]). False: the
+    /// conversation, so `named` is that key (version 25, [`crate::METHODS`]). False: the
     /// harness names its own, and the runtime maps the turn to its backing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub preset: bool,
     /// Each method that the driver answers, and `outcome` (the shape of an outcome), with the
-    /// newest version of each that the driver speaks (version 24, [`crate::METHODS`]):
+    /// newest version of each that the driver speaks (version 25, [`crate::METHODS`]):
     /// `{"capacity": 1, "outcome": 1}`. The version that the two sides use is the lower of the
     /// two that they declare ([`crate::method::agreed`]); each side sends only the fields of
-    /// that version. The runtime sends only these methods. Every method of protocol 24 is at
+    /// that version. The runtime sends only these methods. Every method of protocol 25 is at
     /// version 1. Empty from a driver that picked an older protocol.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub methods: BTreeMap<String, u32>,
@@ -855,9 +855,10 @@ pub struct Setting {
 #[serde(deny_unknown_fields)]
 pub struct Empty {}
 
-/// The fields that protocol 24 adds to a method's shape, and the fields of 23 that it removes,
-/// by the name of the method or notification, as JSON Pointers into its params or result. Each
-/// shape is one Rust type for both versions; this table says which version has which field.
+/// The fields that protocol 25 adds to a method's shape, and the fields of 23 and 24 that it
+/// removes, by the name of the method or notification, as JSON Pointers into its params or
+/// result. Each shape is one Rust type for every version; this table says which version has
+/// which field.
 const VERSIONED: &[(&str, &[&str], &[&str])] = &[
     ("start", &["/session_key"], &[]),
     (
@@ -884,19 +885,19 @@ fn not_in(protocol: u32, method: &str) -> &'static [&'static str] {
     VERSIONED
         .iter()
         .find(|(name, ..)| *name == method)
-        .map_or(&[], |(_, of_24, of_23)| {
+        .map_or(&[], |(_, of_25, before)| {
             if protocol >= crate::OUTCOMES {
-                of_23
+                before
             } else {
-                of_24
+                of_25
             }
         })
 }
 
 /// Writes `value`, the params, result or notification of `method`, as a side that `protocol`
-/// was picked with says it: for 23, without the fields that 24 adds. [`crate::serve`] and
-/// [`crate::client::Client`] call it on what they send, so a program builds one shape for
-/// both versions.
+/// was picked with says it: for 23 and 24, without the fields that 25 adds. [`crate::serve`]
+/// and [`crate::client::Client`] call it on what they send, so a program builds one shape for
+/// every version.
 pub fn said_in(protocol: u32, method: &str, value: &mut serde_json::Value) {
     if protocol >= crate::OUTCOMES {
         return;
@@ -914,7 +915,7 @@ pub fn said_in(protocol: u32, method: &str, value: &mut serde_json::Value) {
 
 /// Checks `value`, the params, result or notification of `method` that a side picked with
 /// `protocol` sent: the error names a field that `protocol` does not have (`turn/read`'s
-/// `refused` at 24, `start`'s `session_key` at 23).
+/// `refused` at 25, `start`'s `session_key` at 23 and 24).
 pub fn check_said(protocol: u32, method: &str, value: &serde_json::Value) -> Result<(), String> {
     match not_in(protocol, method)
         .iter()

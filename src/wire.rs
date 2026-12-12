@@ -855,72 +855,105 @@ pub struct Setting {
 #[serde(deny_unknown_fields)]
 pub struct Empty {}
 
-/// The fields that protocol 25 adds to a method's shape, and the fields of 23 and 24 that it
-/// removes, by the name of the method or notification, as JSON Pointers into its params or
-/// result. Each shape is one Rust type for every version; this table says which version has
-/// which field.
-const VERSIONED: &[(&str, &[&str], &[&str])] = &[
-    ("start", &["/session_key"], &[]),
+/// The fields that a version adds to a method's shape, and the fields that it removes, by the
+/// name of the method or notification and the version, as JSON Pointers into its params or
+/// result; `*` stands for every item of an array. Each shape is one Rust type for every
+/// version; this table says which version has which field.
+const VERSIONED: &[(&str, u32, &[&str], &[&str])] = &[
+    ("models", crate::MODEL_ACCESS, &["/models/*/access"], &[]),
+    ("start", crate::METHODS, &["/session_key"], &[]),
+    ("turn/read", crate::METHODS, &["/stage"], &[]),
     (
         "turn/read",
-        &[
-            "/stage",
-            "/outcome",
-            "/ended/outcome",
-            "/ended/account",
-            "/ended/vendor_model",
-        ],
+        crate::OUTCOMES,
+        &["/outcome", "/ended/outcome"],
         &["/refused", "/ended/error"],
     ),
-    ("idle", &["/sample/account", "/sample/vendor_model"], &[]),
+    (
+        "turn/read",
+        crate::CAPACITY,
+        &["/ended/account", "/ended/vendor_model"],
+        &[],
+    ),
+    (
+        "idle",
+        crate::CAPACITY,
+        &["/sample/account", "/sample/vendor_model"],
+        &[],
+    ),
     (
         "session/changed",
+        crate::CAPACITY,
         &["/state/account", "/state/vendor_model"],
         &[],
     ),
 ];
 
 /// The fields of `method`'s shape that `protocol` does not have.
-fn not_in(protocol: u32, method: &str) -> &'static [&'static str] {
+fn not_in(protocol: u32, method: &str) -> impl Iterator<Item = &'static str> {
     VERSIONED
         .iter()
-        .find(|(name, ..)| *name == method)
-        .map_or(&[], |(_, of_25, before)| {
-            if protocol >= crate::OUTCOMES {
-                before
-            } else {
-                of_25
-            }
+        .filter(move |(name, ..)| *name == method)
+        .flat_map(move |(_, version, added, removed)| {
+            (if protocol < *version { added } else { removed }).iter()
         })
+        .copied()
+}
+
+/// The first segment of `pointer` (`/models/*/access`): `models`, and the rest, `/*/access`.
+fn split(pointer: &str) -> Option<(&str, &str)> {
+    let path = pointer.strip_prefix('/')?;
+    Some(path.find('/').map_or((path, ""), |at| path.split_at(at)))
+}
+
+/// Whether `value` has the field at `pointer`, in any item where it says `*`.
+fn has(value: &serde_json::Value, pointer: &str) -> bool {
+    match split(pointer) {
+        None => true,
+        Some(("*", rest)) => value
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| has(item, rest))),
+        Some((key, rest)) => value.get(key).is_some_and(|child| has(child, rest)),
+    }
+}
+
+/// Removes the field at `pointer` from `value`, from every item where it says `*`.
+fn strip(value: &mut serde_json::Value, pointer: &str) {
+    match split(pointer) {
+        None => {}
+        Some((field, "")) => {
+            if let Some(object) = value.as_object_mut() {
+                object.remove(field);
+            }
+        }
+        Some(("*", rest)) => {
+            for item in value.as_array_mut().into_iter().flatten() {
+                strip(item, rest);
+            }
+        }
+        Some((key, rest)) => {
+            if let Some(child) = value.get_mut(key) {
+                strip(child, rest);
+            }
+        }
+    }
 }
 
 /// Writes `value`, the params, result or notification of `method`, as a side that `protocol`
-/// was picked with says it: for 23 and 24, without the fields that 25 adds. [`crate::serve`]
-/// and [`crate::client::Client`] call it on what they send, so a program builds one shape for
-/// every version.
+/// was picked with says it: without the fields that a newer version adds (25's for 23 and
+/// 24, a model's `access` for 23). [`crate::serve`] and [`crate::client::Client`] call it on
+/// what they send, so a program builds one shape for every version.
 pub fn said_in(protocol: u32, method: &str, value: &mut serde_json::Value) {
-    if protocol >= crate::OUTCOMES {
-        return;
-    }
     for pointer in not_in(protocol, method) {
-        let (parent, field) = pointer.rsplit_once('/').unwrap_or_default();
-        if let Some(parent) = value
-            .pointer_mut(parent)
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            parent.remove(field);
-        }
+        strip(value, pointer);
     }
 }
 
 /// Checks `value`, the params, result or notification of `method` that a side picked with
 /// `protocol` sent: the error names a field that `protocol` does not have (`turn/read`'s
-/// `refused` at 25, `start`'s `session_key` at 23 and 24).
+/// `refused` at 25, `start`'s `session_key` at 23 and 24, a model's `access` at 23).
 pub fn check_said(protocol: u32, method: &str, value: &serde_json::Value) -> Result<(), String> {
-    match not_in(protocol, method)
-        .iter()
-        .find(|pointer| value.pointer(pointer).is_some())
-    {
+    match not_in(protocol, method).find(|pointer| has(value, pointer)) {
         Some(pointer) => Err(format!(
             "`{method}` at protocol {protocol} has no field `{pointer}`"
         )),

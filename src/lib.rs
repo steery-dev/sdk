@@ -136,8 +136,9 @@ pub const HOST_STATUS: u32 = 22;
 pub const MODEL_RUNS: u32 = 23;
 
 /// The first version in which a model that `models` lists can say `access`: whose road the
-/// harness reaches it by (PROTOCOL.md §4.2). A driver that picked an older version says none,
-/// whose `Model` rejects the whole list for it, and the runtime knows nothing of the road.
+/// harness reaches it by (PROTOCOL.md §4.2). [`serve`] leaves it out for a driver that picked
+/// an older version ([`wire::said_in`]), the client refuses it there ([`wire::check_said`]),
+/// and the runtime knows nothing of the road.
 pub const MODEL_ACCESS: u32 = 24;
 
 /// The first version in which a refusal is an [`refusal::Outcome`] of the one vocabulary

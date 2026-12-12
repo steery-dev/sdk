@@ -558,6 +558,25 @@ mod tests {
             }
         }
 
+        /// The models that it lists, in one shape for every version.
+        fn models() -> wire::harness::Models {
+            wire::harness::Models {
+                models: vec![wire::harness::Model {
+                    provider: Some("google".into()),
+                    model: "pro".into(),
+                    label: None,
+                    thinking: vec!["high".into()],
+                    cost: None,
+                    runs: Vec::new(),
+                    access: Some(wire::harness::Access::Maker),
+                }],
+                unlisted: None,
+                watch: Vec::new(),
+                signed_in: None,
+                signed_in_at: None,
+            }
+        }
+
         /// The quota that it says.
         fn quota() -> wire::harness::Quota {
             use wire::harness::{Quota, QuotaGroup, QuotaState, QuotaWindow};
@@ -741,6 +760,10 @@ mod tests {
             if method == method::QUOTA {
                 let _: wire::Empty = crate::params(params)?;
                 return crate::result(Self::quota());
+            }
+            if method == method::MODELS {
+                let _: wire::Empty = crate::params(params)?;
+                return crate::result(Self::models());
             }
             if method == method::CAPACITY {
                 let _: wire::Empty = crate::params(params)?;
@@ -970,12 +993,15 @@ mod tests {
     }
 
     /// A driver that picked 25 is asked `capacity`, never `models` or `quota`, and never a
-    /// method that it does not declare. One that picked 23 or 24 is asked `quota` and
-    /// `host/status`, never `capacity`. The driver's own log shows what arrived. `capacity`
-    /// is the same shape in each direction: states in snake case, `"all"` or a list of
-    /// models, an account that is `null` where unknown. A refusal is an outcome at 25, with
-    /// an unknown word kept verbatim at layer `unknown`; at 23 and 24 it is `{refused, line}`,
-    /// with `gone` said as 23's `not-found`, and each reads back as the same line.
+    /// method that it does not declare. One that picked 23 or 24 is asked `models`, `quota`
+    /// and `host/status`, never `capacity`. The driver's own log shows what arrived. The
+    /// driver writes one `models` for every version: a model's `access` reaches the runtime at
+    /// 24, and `serve` leaves it out at 23, where the client refuses it. `capacity` is the
+    /// same shape in each direction: states in snake case, `"all"` or a list of models, an
+    /// account that is `null` where unknown, the model's `access` kept. A refusal is an
+    /// outcome at 25, with an unknown word kept verbatim at layer `unknown`; at 23 and 24 it
+    /// is `{refused, line}`, with `gone` said as 23's `not-found`, and each reads back as the
+    /// same line.
     #[tokio::test]
     async fn a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape() {
         use crate::refusal::{Layer, Word};
@@ -1109,8 +1135,13 @@ mod tests {
             } else {
                 assert!(matches!(capacity, Err(CallError::Unknown)), "{capacity:?}");
                 assert_eq!(quota.unwrap(), Lister::quota());
-                // `models` is of 23 and 24: sent, and the Lister has none.
-                assert!(matches!(models, Err(CallError::Unknown)), "{models:?}");
+                let road = (picked >= crate::MODEL_ACCESS).then_some(wire::harness::Access::Maker);
+                assert_eq!(models.unwrap().models[0].access, road);
+                let said = json!({"models": [{"model": "pro", "access": "maker"}]});
+                assert_eq!(
+                    wire::check_said(picked, method::MODELS, &said).is_ok(),
+                    picked >= crate::MODEL_ACCESS
+                );
                 assert_eq!((&gone.word, gone.layer), (&Word::NotFound, Layer::Session));
             }
             client.shutdown().await.unwrap();

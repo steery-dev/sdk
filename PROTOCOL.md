@@ -2037,7 +2037,8 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
   `refused` and `ended`'s `error`.
 - **Version 24** is version 23 with whose road a harness reaches a model (§4.2): a Model's
   `access`. Nothing else changed. A driver that picked 23 or older says none, and the server
-  reads that it cannot tell.
+  reads that it cannot tell. `steery_sdk::wire::said_in` leaves `access` out of each model
+  of `models` for a program that picked 23, and `wire::check_said` refuses it there.
 - **Version 23** is version 22 with what an alias runs (§4.2): a Model's `runs`. Nothing
   else changed. A driver that picked 22 or older says none, and the runtime reads each model
   as running itself.

@@ -158,14 +158,15 @@ pub const CAPACITY: u32 = 25;
 /// driver that picked it only the methods that it declares.
 pub const METHODS: u32 = 25;
 
-/// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
-/// `offered`. None when the runtime offers none of them.
-pub fn pick(offered: &[u32]) -> Option<u32> {
-    PROTOCOLS
+/// The version that a program answers `initialize` with: the newest version that it
+/// `speaks` and the runtime `offered`. None when they share none: [`serve`] then answers
+/// [`wire::NoCommonProtocol`] for the program.
+pub fn pick(speaks: &[u32], offered: &[u32]) -> Option<u32> {
+    speaks
         .iter()
-        .rev()
         .copied()
-        .find(|version| offered.contains(version))
+        .filter(|version| offered.contains(version))
+        .max()
 }
 
 pub mod method;
@@ -193,6 +194,10 @@ pub enum Error {
     /// The parameters do not match the parameters of the method.
     #[error("invalid: {0}")]
     Invalid(String),
+    /// The runtime's `initialize` offers no protocol that the program speaks. [`serve`] says
+    /// it for the program; a program never gives it.
+    #[error("the runtime offers no protocol that this program speaks: {:?}", .0.protocols)]
+    NoCommonProtocol(wire::NoCommonProtocol),
 }
 
 impl Error {
@@ -222,6 +227,11 @@ impl Error {
             }),
             Self::Unknown => json!({ "code": UNKNOWN_CODE, "message": self.to_string() }),
             Self::Invalid(why) => json!({ "code": INVALID_CODE, "message": why }),
+            Self::NoCommonProtocol(speaks) => json!({
+                "code": INVALID_CODE,
+                "message": self.to_string(),
+                "data": speaks,
+            }),
         }
     }
 }
@@ -257,9 +267,20 @@ impl Notifier {
 
 /// A driver or an adapter: what it is, and what it does when the runtime asks.
 pub trait Program: Send + Sync + 'static {
-    /// What the program is, for the `initialize` of the runtime. It names one version of
-    /// `params.protocol`.
-    fn initialize(&self, params: &wire::InitializeParams) -> Result<wire::Initialized, Error>;
+    /// Each protocol version that the program speaks. [`serve`] picks the newest of them that
+    /// the runtime offers ([`pick`]); with none in common, it answers `initialize` itself
+    /// ([`wire::NoCommonProtocol`]), and the program's own `initialize` never runs.
+    fn protocols(&self) -> &[u32] {
+        PROTOCOLS
+    }
+
+    /// What the program is, for the `initialize` of the runtime, which it answers with
+    /// `picked`: the version that [`serve`] picked from [`Self::protocols`].
+    fn initialize(
+        &self,
+        params: &wire::InitializeParams,
+        picked: u32,
+    ) -> Result<wire::Initialized, Error>;
 
     /// Any other method. For a method that the program does not have, give [`Error::Unknown`].
     fn call(
@@ -416,7 +437,16 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
         }
         if method == method::INITIALIZE {
             let answered = crate::params::<wire::InitializeParams>(params)
-                .and_then(|params| program.initialize(&params))
+                .and_then(|params| {
+                    let speaks = program.protocols();
+                    let version = pick(speaks, &params.protocol).ok_or_else(|| {
+                        let mut protocols = speaks.to_vec();
+                        protocols.sort_unstable();
+                        protocols.dedup();
+                        Error::NoCommonProtocol(wire::NoCommonProtocol { protocols })
+                    })?;
+                    program.initialize(&params, version)
+                })
                 .and_then(|initialized| {
                     let said = initialized
                         .said()

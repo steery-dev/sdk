@@ -15,6 +15,7 @@ fn main() {
     }
     add!(
         wire::InitializeParams,
+        wire::NoCommonProtocol,
         wire::Runtime,
         wire::Initialized,
         wire::ProgramInfo,

@@ -47,6 +47,10 @@ pub enum CallError {
     /// the result of the method.
     #[error("invalid: {0}")]
     Invalid(String),
+    /// The program speaks no protocol that `initialize` offered: every version that it
+    /// speaks (PROTOCOL.md §3).
+    #[error("the program speaks none of the protocols offered: {:?}", .0.protocols)]
+    NoCommonProtocol(wire::NoCommonProtocol),
     /// Any other JSON-RPC error.
     #[error("error {code}: {message}")]
     Remote { code: i64, message: String },
@@ -125,10 +129,11 @@ impl Client {
         })
     }
 
-    /// Send `initialize`, and read what the program is. The result is [`CallError::Invalid`]
-    /// when the program names a protocol version that `params` did not offer, or breaks a
-    /// rule that [`wire::Initialized::check`] reads. Then [`Client::protocol`] is the
-    /// version that the program names.
+    /// Send `initialize`, and read what the program is. The result is
+    /// [`CallError::NoCommonProtocol`] when the program speaks none of the versions that
+    /// `params` offers, and [`CallError::Invalid`] when the program names a protocol version
+    /// that `params` did not offer, or breaks a rule that [`wire::Initialized::check`] reads.
+    /// Then [`Client::protocol`] is the version that the program names.
     pub async fn initialize(
         &self,
         params: &wire::InitializeParams,
@@ -430,7 +435,13 @@ fn answer(
             )),
         },
         UNKNOWN_CODE => CallError::Unknown,
-        INVALID_CODE => CallError::Invalid(message),
+        INVALID_CODE => match error
+            .get("data")
+            .and_then(|data| wire::NoCommonProtocol::deserialize(data).ok())
+        {
+            Some(speaks) => CallError::NoCommonProtocol(speaks),
+            None => CallError::Invalid(message),
+        },
         code => CallError::Remote { code, message },
     })
 }
@@ -690,10 +701,9 @@ mod tests {
     impl crate::Program for Lister {
         fn initialize(
             &self,
-            params: &wire::InitializeParams,
+            _params: &wire::InitializeParams,
+            protocol: u32,
         ) -> Result<wire::Initialized, crate::Error> {
-            let protocol = crate::pick(&params.protocol)
-                .ok_or_else(|| crate::Error::invalid("no protocol this driver speaks"))?;
             self.changes.picked(protocol);
             Ok(wire::Initialized {
                 protocol,
@@ -995,7 +1005,11 @@ mod tests {
 
         let none = start().await;
         let refused = none.initialize(&offer(vec![22])).await;
-        assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
+        let Err(CallError::NoCommonProtocol(speaks)) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(speaks.protocols, crate::PROTOCOLS);
+        assert_eq!(none.protocol(), None);
         none.shutdown().await.unwrap();
     }
 

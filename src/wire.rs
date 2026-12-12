@@ -37,6 +37,17 @@ pub struct InitializeParams {
     pub methods: Option<BTreeMap<String, u32>>,
 }
 
+/// The `data` of the one answer to an `initialize` whose `protocol` shares no version with
+/// the program: a JSON-RPC error with code `-32602` ([`crate::INVALID_CODE`]), which
+/// [`crate::serve`] writes before the program's own `initialize` runs (PROTOCOL.md §3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct NoCommonProtocol {
+    /// Every protocol version that the program speaks, oldest first.
+    pub protocols: Vec<u32>,
+}
+
 /// The runtime a program runs under.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

@@ -118,6 +118,20 @@ version 4 answers 3 to a runtime that offers only 3. The runtime closes a progra
 a version that the runtime did not offer. It asks a program only the methods of the version
 that the program named.
 
+A program that speaks none of the offered versions gives one answer, and only this one: a
+JSON-RPC error with code `-32602` and `data: {"protocols": [<every version that it speaks,
+oldest first>]}` (`steery_sdk::wire::NoCommonProtocol`):
+
+```json
+{"jsonrpc": "2.0", "id": "1", "error": {"code": -32602,
+  "message": "the runtime offers no protocol that this program speaks: [23, 24, 25]",
+  "data": {"protocols": [23, 24, 25]}}}
+```
+
+`steery_sdk::serve` writes it itself, from the versions that the program declares
+(`Program::protocols`), before the program's own `initialize` runs. The runtime reads the
+versions to say which release of the runtime or the program the person needs.
+
 **Method versions** (version 25). A driver declares its own `methods` (§3.1). For each method,
 and for `outcome`, the two sides agree on the lower of the two versions that they declare
 (`steery_sdk::method::agreed`). A method that one side does not declare is not asked. Each
@@ -2034,6 +2048,9 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
   - A harness's `methods` and `preset` (§3.1), and the runtime's `methods` (§3): the sides
     agree on each method's version, and the runtime sends only declared methods.
   - `start`'s `session_key` and `turn/read`'s `stage` (§4.2).
+  - One answer to an `initialize` that offers no version that the program speaks:
+    `-32602` with `data: {"protocols"}` (§3). A program on `steery-sdk` 25 gives it to a
+    runtime of any version.
 
   It removes: the methods `models` and `quota`; the words `refused`, `not-found`,
   `harness-busy`, `held` and `no-session`; the shape `{refused, line?}`; `turn/read`'s

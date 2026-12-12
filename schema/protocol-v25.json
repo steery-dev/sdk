@@ -4802,6 +4802,25 @@
       ],
       "type": "object"
     },
+    "NoCommonProtocol": {
+      "additionalProperties": false,
+      "description": "The `data` of the one answer to an `initialize` whose `protocol` shares no version with\nthe program: a JSON-RPC error with code `-32602` ([`crate::INVALID_CODE`]), which\n[`crate::serve`] writes before the program's own `initialize` runs (PROTOCOL.md §3).",
+      "properties": {
+        "protocols": {
+          "description": "Every protocol version that the program speaks, oldest first.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "protocols"
+      ],
+      "type": "object"
+    },
     "Notified": {
       "additionalProperties": false,
       "description": "`host/notified`: a program's notification, from the host.",
@@ -8262,6 +8281,9 @@
     },
     {
       "$ref": "#/$defs/NeedLink"
+    },
+    {
+      "$ref": "#/$defs/NoCommonProtocol"
     },
     {
       "$ref": "#/$defs/Notified"

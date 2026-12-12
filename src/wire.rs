@@ -762,6 +762,93 @@ pub struct Setting {
 #[serde(deny_unknown_fields)]
 pub struct Empty {}
 
+/// Each field that a version added, as `(method, pointer, since)`: the params, result or
+/// notification of `method` has the field at `pointer` from version `since` on. In a pointer,
+/// `*` stands for each element of an array. Each shape is one Rust type for every version;
+/// this table says which version has which field.
+const VERSIONED: &[(&str, &str, u32)] = &[
+    (crate::method::MODELS, "/models/*/runs", crate::MODEL_RUNS),
+    (
+        crate::method::MODELS,
+        "/models/*/access",
+        crate::MODEL_ACCESS,
+    ),
+];
+
+/// The fields of `method`'s shape that `protocol` does not have.
+fn not_in(protocol: u32, method: &str) -> impl Iterator<Item = &'static str> {
+    VERSIONED
+        .iter()
+        .filter(move |(name, _, since)| *name == method && protocol < *since)
+        .map(|(_, pointer, _)| *pointer)
+}
+
+/// Writes `value`, the params, result or notification of `method`, as a side that `protocol`
+/// was picked with says it: without the fields that a newer version adds. [`crate::serve`]
+/// and [`crate::client::Client`] call it on what they send, so a program builds one shape for
+/// every version.
+pub fn said_in(protocol: u32, method: &str, value: &mut serde_json::Value) {
+    for pointer in not_in(protocol, method) {
+        remove(value, &pointer[1..]);
+    }
+}
+
+/// Checks `value`, the params, result or notification of `method` that a side picked with
+/// `protocol` sent: the error names a field that `protocol` does not have (`models`'
+/// `/models/*/access` at 23).
+pub fn check_said(protocol: u32, method: &str, value: &serde_json::Value) -> Result<(), String> {
+    match not_in(protocol, method).find(|pointer| has(value, &pointer[1..])) {
+        Some(pointer) => Err(format!(
+            "`{method}` at protocol {protocol} has no field `{pointer}`"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The first step of `path`, a pointer without its leading `/`, and the steps after it.
+fn split(path: &str) -> (&str, Option<&str>) {
+    match path.split_once('/') {
+        Some((step, rest)) => (step, Some(rest)),
+        None => (path, None),
+    }
+}
+
+/// Whether `value` has a field at `path` ([`VERSIONED`]'s pointers, without the leading `/`).
+fn has(value: &serde_json::Value, path: &str) -> bool {
+    let (step, rest) = split(path);
+    match (value, rest) {
+        (serde_json::Value::Array(items), Some(rest)) if step == "*" => {
+            items.iter().any(|item| has(item, rest))
+        }
+        (serde_json::Value::Object(fields), None) => fields.contains_key(step),
+        (serde_json::Value::Object(fields), Some(rest)) => {
+            fields.get(step).is_some_and(|field| has(field, rest))
+        }
+        _ => false,
+    }
+}
+
+/// Removes the field at `path` from `value`, at each element where `path` says `*`.
+fn remove(value: &mut serde_json::Value, path: &str) {
+    let (step, rest) = split(path);
+    match (value, rest) {
+        (serde_json::Value::Array(items), Some(rest)) if step == "*" => {
+            for item in items {
+                remove(item, rest);
+            }
+        }
+        (serde_json::Value::Object(fields), None) => {
+            fields.remove(step);
+        }
+        (serde_json::Value::Object(fields), Some(rest)) => {
+            if let Some(field) = fields.get_mut(step) {
+                remove(field, rest);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

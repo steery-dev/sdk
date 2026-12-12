@@ -274,8 +274,9 @@ pub trait Program: Send + Sync + 'static {
         PROTOCOLS
     }
 
-    /// What the program is, for the `initialize` of the runtime, which it answers with
-    /// `picked`: the version that [`serve`] picked from [`Self::protocols`].
+    /// What the program is, for the `initialize` of the runtime. `picked` is the version that
+    /// [`serve`] picked from [`Self::protocols`], and [`serve`] answers with it as `protocol`
+    /// whatever the program sets there, so the program's shapes and its answer never differ.
     fn initialize(
         &self,
         params: &wire::InitializeParams,
@@ -436,25 +437,23 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
             );
         }
         if method == method::INITIALIZE {
-            let answered = crate::params::<wire::InitializeParams>(params)
-                .and_then(|params| {
-                    let speaks = program.protocols();
-                    let version = pick(speaks, &params.protocol).ok_or_else(|| {
-                        let mut protocols = speaks.to_vec();
-                        protocols.sort_unstable();
-                        protocols.dedup();
-                        Error::NoCommonProtocol(wire::NoCommonProtocol { protocols })
-                    })?;
-                    program.initialize(&params, version)
-                })
-                .and_then(|initialized| {
-                    let said = initialized
-                        .said()
-                        .map_err(|e| Error::Invalid(e.to_string()))?;
-                    picked = Some(initialized.protocol);
-                    protocol.store(initialized.protocol, Ordering::SeqCst);
-                    Ok(said)
-                });
+            let answered = crate::params::<wire::InitializeParams>(params).and_then(|params| {
+                let speaks = program.protocols();
+                let version = pick(speaks, &params.protocol).ok_or_else(|| {
+                    let mut protocols = speaks.to_vec();
+                    protocols.sort_unstable();
+                    protocols.dedup();
+                    Error::NoCommonProtocol(wire::NoCommonProtocol { protocols })
+                })?;
+                let mut initialized = program.initialize(&params, version)?;
+                initialized.protocol = version;
+                let said = initialized
+                    .said()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                picked = Some(version);
+                protocol.store(version, Ordering::SeqCst);
+                Ok(said)
+            });
             let picked = picked.unwrap_or_default();
             give(&memo, &out, key, &id, answered, picked, &method);
             continue;

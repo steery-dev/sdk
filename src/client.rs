@@ -12,8 +12,8 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::start::{AsyncChild, Command, Stdio};
 use crate::refusal::Outcome;
+use crate::start::{AsyncChild, Command, Stdio};
 use crate::{INVALID_CODE, REFUSED_CODE, UNKNOWN_CODE, frame, method, wire};
 
 /// How long a program has after `shutdown` and its closed standard input before SIGTERM,
@@ -379,12 +379,10 @@ fn answer(message: &Value) -> Result<Value, CallError> {
     let message = text(error.get("message")).unwrap_or_default().to_owned();
     Err(match code {
         REFUSED_CODE => match error.get("data") {
-            Some(data) if data.get("word").is_some() => {
-                match Outcome::deserialize(data) {
-                    Ok(outcome) => CallError::Refused(Box::new(outcome)),
-                    Err(e) => CallError::Invalid(format!("a refusal that is no outcome: {e}")),
-                }
-            }
+            Some(data) if data.get("word").is_some() => match Outcome::deserialize(data) {
+                Ok(outcome) => CallError::Refused(Box::new(outcome)),
+                Err(e) => CallError::Invalid(format!("a refusal that is no outcome: {e}")),
+            },
             data => CallError::Refused(Box::new(Outcome::read_23(
                 text(data.and_then(|data| data.get("refused"))),
                 text(data.and_then(|data| data.get("line"))).map(str::to_owned),
@@ -566,8 +564,8 @@ mod tests {
         /// The capacity that it says.
         fn capacity() -> wire::capacity::Capacity {
             use wire::capacity::{
-                Account, AccountKind, Bucket, BucketModels, BucketState, Capacity, Identity,
-                Model, SignedIn, Window,
+                Account, AccountKind, Bucket, BucketModels, BucketState, Capacity, Identity, Model,
+                SignedIn, Window,
             };
             Capacity {
                 models: vec![Model {
@@ -954,7 +952,8 @@ mod tests {
             let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
-            let this = "client::tests::a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape";
+            let this =
+                "client::tests::a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape";
             let client = Client::spawn(
                 Path::new("env"),
                 &[
@@ -977,7 +976,10 @@ mod tests {
             let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
             // The Lister has no `host/status`: at 23 it is sent and not found; at 24 it is
             // not declared, so it is not sent.
-            assert!(matches!(host_status, Err(CallError::Unknown)), "{host_status:?}");
+            assert!(
+                matches!(host_status, Err(CallError::Unknown)),
+                "{host_status:?}"
+            );
             let gone = client
                 .ask::<method::SessionsLocate>(&wire::harness::Locate {
                     external_id: "gone".into(),

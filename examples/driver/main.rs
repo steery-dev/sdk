@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use serde_json::Value;
-use steery_sdk::wire::{self, harness};
 use steery_sdk::refusal::Word;
+use steery_sdk::wire::{self, harness};
 use steery_sdk::{Error, Program, method, params, result};
 
 #[tokio::main(flavor = "current_thread")]

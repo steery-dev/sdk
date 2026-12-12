@@ -232,7 +232,10 @@ impl HarnessInfo {
         let mut events: Vec<&str> = self.hooks.iter().map(|hook| hook.event.as_str()).collect();
         events.sort_unstable();
         if let Some(twice) = events.windows(2).find(|pair| pair[0] == pair[1]) {
-            return Err(format!("the driver names the hook event `{}` twice", twice[0]));
+            return Err(format!(
+                "the driver names the hook event `{}` twice",
+                twice[0]
+            ));
         }
         Ok(())
     }

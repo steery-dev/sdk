@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use serde_json::Value;
-use steery_sdk::wire::{self, hosts};
 use steery_sdk::refusal::{Layer, Outcome, Word};
+use steery_sdk::wire::{self, hosts};
 use steery_sdk::{Error, Program, method, params, result};
 
 #[tokio::main(flavor = "current_thread")]

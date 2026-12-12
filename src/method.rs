@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::refusal;
-use crate::wire::{self, harness, host, hosts, process};
+use crate::wire::{self, capacity, harness, host, hosts, process};
 
 /// A request of the protocol.
 pub trait Method {
@@ -18,13 +18,17 @@ pub trait Method {
     /// How long the runtime waits for the answer (PROTOCOL.md §9). For `host/call`, this is
     /// the time that it adds to the bound of the method that it carries ([`carried`]).
     const BOUND: Duration;
-    /// The refusal words that the request can answer with (PROTOCOL.md §4–§6, §8). A refusal
-    /// with one of these words is an answer that the protocol allows for this request. Any
-    /// other refusal is a fault of the program.
+    /// The refusal words that the request can answer with under protocol 23 (PROTOCOL.md
+    /// §4–§6, §8). A refusal with one of these words is an answer that 23 allows for this
+    /// request. Any other refusal is a fault of the program. From 24 on, every request can
+    /// refuse with any word of [`refusal::ALL`].
     const REFUSES: &'static [&'static str];
     /// The first protocol version that has the request (PROTOCOL.md §10). A runtime sends it
     /// only to a program that picked this version or a newer one.
     const SINCE: u32 = 3;
+    /// The first protocol version that no longer has the request. A runtime sends it only to
+    /// a program that picked an older version.
+    const UNTIL: u32 = u32::MAX;
     /// The parameters.
     type Params: Serialize + DeserializeOwned;
     /// The result.
@@ -37,12 +41,13 @@ const fn seconds(seconds: u64) -> Duration {
 
 /// Each request, as one row: the const of its name, its marker, its parameters, result,
 /// bound and refusal words. A request newer than version 3 also has the version that added
-/// it. The macro also makes [`bound`], which reads the same rows by name.
+/// it, and a request that a version removed has that version. The macro also makes
+/// [`bound`], which reads the same rows by name.
 macro_rules! requests {
     ($(
         $(#[$doc:meta])*
         $marker:ident, $name:ident = $value:literal: $params:ty => $result:ty, $bound:expr,
-            [$($refuses:ident),*] $(since $since:literal)?;
+            [$($refuses:ident),*] $(since $since:literal)? $(until $until:literal)?;
     )*) => {
         $(pub const $name: &str = $value;)*
 
@@ -55,6 +60,7 @@ macro_rules! requests {
                 const BOUND: Duration = $bound;
                 const REFUSES: &'static [&'static str] = &[$(refusal::$refuses),*];
                 $(const SINCE: u32 = $since;)?
+                $(const UNTIL: u32 = $until;)?
                 type Params = $params;
                 type Result = $result;
             }
@@ -104,10 +110,14 @@ requests! {
     Held, HELD = "held": harness::Held => harness::HeldBy, seconds(10), [];
     /// What the driver can prove about a conversation now (§4.2).
     Idle, IDLE = "idle": harness::Held => harness::Sampled, seconds(20), [];
-    /// The models that the harness runs on this machine (§4.2).
-    Models, MODELS = "models": wire::Empty => harness::Models, seconds(30), [NO_BINARY, REFUSED];
-    /// What the accounts of the harness have left (§4.2).
-    Quota, QUOTA = "quota": wire::Empty => harness::Quota, seconds(30), [NO_BINARY, REFUSED] since 22;
+    /// The models that the harness runs on this machine (§4.2). Protocol 24 asks `capacity`.
+    Models, MODELS = "models": wire::Empty => harness::Models, seconds(30), [NO_BINARY, REFUSED]
+        until 24;
+    /// What the accounts of the harness have left (§4.2). Protocol 24 asks `capacity`.
+    Quota, QUOTA = "quota": wire::Empty => harness::Quota, seconds(30), [NO_BINARY, REFUSED]
+        since 22 until 24;
+    /// The models that the harness runs here, and what each of its accounts has left (§4.2).
+    Capacity, CAPACITY = "capacity": wire::Empty => capacity::Capacity, seconds(30), [] since 24;
     /// The launch plan of a turn (§4.2).
     Start, START = "start": harness::Start => harness::Launch, seconds(10),
         [NOT_FOUND, NO_PLACE, MODEL_MISSING, SELECTION_UNSUPPORTED, NO_BINARY, START_FAILED];

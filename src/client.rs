@@ -1,16 +1,18 @@
 //! The side of the runtime: start a program, speak to it, and end it (PROTOCOL.md §2).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::refusal::Outcome;
 use crate::start::{AsyncChild, Command, Stdio};
 use crate::{INVALID_CODE, REFUSED_CODE, UNKNOWN_CODE, frame, method, wire};
 
@@ -28,10 +30,10 @@ pub struct Notification {
 /// Why a call has no result.
 #[derive(Debug, thiserror::Error)]
 pub enum CallError {
-    /// The program refused. `word` is the word that it gave, and `line` is its one line for
-    /// a person.
-    #[error("refused: {word}")]
-    Refused { word: String, line: Option<String> },
+    /// The program refused: the outcome that it gave, or that its refusal of protocol 23
+    /// reads as ([`Outcome::read_23`]).
+    #[error("refused: {}", .0.word)]
+    Refused(Box<Outcome>),
     /// The program has no such method.
     #[error("unknown method")]
     Unknown,
@@ -69,6 +71,9 @@ pub struct Client {
     next: AtomicU64,
     /// The protocol version the program picked in `initialize`.
     protocol: OnceLock<u32>,
+    /// The methods that a driver on [`crate::METHODS`] or newer declares, with their versions.
+    /// Unset for an adapter and for an older pick: then each method of the version goes.
+    methods: OnceLock<BTreeMap<String, u32>>,
     reader: tokio::task::JoinHandle<()>,
 }
 
@@ -111,6 +116,7 @@ impl Client {
             notifications: Mutex::new(Some(notifications)),
             next: AtomicU64::new(1),
             protocol: OnceLock::new(),
+            methods: OnceLock::new(),
             reader,
         })
     }
@@ -132,6 +138,11 @@ impl Client {
         }
         initialized.check().map_err(CallError::Invalid)?;
         let _ = self.protocol.set(initialized.protocol);
+        if initialized.protocol >= crate::METHODS
+            && let Some(harness) = &initialized.harness
+        {
+            let _ = self.methods.set(harness.methods.clone());
+        }
         Ok(initialized)
     }
 
@@ -140,11 +151,26 @@ impl Client {
         self.protocol.get().copied()
     }
 
+    /// The version of `method` that the program answers: the one that its driver declares
+    /// from [`crate::METHODS`] on, else 1 for each method of the version that it picked. None
+    /// where it does not answer it.
+    pub fn declared(&self, method: &str) -> Option<u32> {
+        match self.methods.get() {
+            Some(methods) => methods.get(method).copied(),
+            None => Some(1),
+        }
+    }
+
     /// Send the request `M` with `params`, wait at most its bound (PROTOCOL.md §9), and read
-    /// the answer as its result. A request newer than the version that the program picked
-    /// gives [`CallError::Unknown`]. The client does not send it.
+    /// the answer as its result. A request that the version that the program picked does not
+    /// have, or that its driver does not declare, gives [`CallError::Unknown`]. The client
+    /// does not send it.
     pub async fn ask<M: method::Method>(&self, params: &M::Params) -> Result<M::Result, CallError> {
-        if self.protocol().is_some_and(|picked| picked < M::SINCE) {
+        let unasked = self
+            .protocol()
+            .is_some_and(|picked| picked < M::SINCE || picked >= M::UNTIL);
+        let undeclared = M::NAME != method::SHUTDOWN && self.declared(M::NAME).is_none();
+        if unasked || undeclared {
             return Err(CallError::Unknown);
         }
         let params = serde_json::to_value(params).map_err(|e| CallError::Invalid(e.to_string()))?;
@@ -339,23 +365,29 @@ async fn read(
     pending.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
-/// What one answer says.
+/// What one answer says. A refusal is read by its shape, since a `host/call` carries the
+/// refusal of whichever program answered: an outcome (`word`) is protocol 24's, and
+/// `{refused, line?}` is 23's.
 fn answer(message: &Value) -> Result<Value, CallError> {
     let Some(error) = message.get("error") else {
         return Ok(message.get("result").cloned().unwrap_or(Value::Null));
     };
     let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
-    let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
-    let message = text(error.get("message")).unwrap_or_default();
+    fn text(value: Option<&Value>) -> Option<&str> {
+        value.and_then(Value::as_str)
+    }
+    let message = text(error.get("message")).unwrap_or_default().to_owned();
     Err(match code {
-        REFUSED_CODE => {
-            let data = error.get("data");
-            CallError::Refused {
-                word: text(data.and_then(|data| data.get("refused")))
-                    .unwrap_or_else(|| crate::refusal::REFUSED.to_owned()),
-                line: text(data.and_then(|data| data.get("line"))),
-            }
-        }
+        REFUSED_CODE => match error.get("data") {
+            Some(data) if data.get("word").is_some() => match Outcome::deserialize(data) {
+                Ok(outcome) => CallError::Refused(Box::new(outcome)),
+                Err(e) => CallError::Invalid(format!("a refusal that is no outcome: {e}")),
+            },
+            data => CallError::Refused(Box::new(Outcome::read_23(
+                text(data.and_then(|data| data.get("refused"))),
+                text(data.and_then(|data| data.get("line"))).map(str::to_owned),
+            ))),
+        },
         UNKNOWN_CODE => CallError::Unknown,
         INVALID_CODE => CallError::Invalid(message),
         code => CallError::Remote { code, message },
@@ -528,6 +560,60 @@ mod tests {
                 ],
             }
         }
+
+        /// The capacity that it says.
+        fn capacity() -> wire::capacity::Capacity {
+            use wire::capacity::{
+                Account, AccountKind, Bucket, BucketModels, BucketState, Capacity, Identity, Model,
+                SignedIn, Window,
+            };
+            Capacity {
+                models: vec![Model {
+                    model: "pro".into(),
+                    vendor: "google".into(),
+                    vendor_model: "gemini-3-pro".into(),
+                    levels: vec!["high".into()],
+                    runs: Vec::new(),
+                    cost: None,
+                }],
+                identities: vec![
+                    Identity {
+                        vendor: "google".into(),
+                        account: Some(Account::of("google", "org-7", AccountKind::Org)),
+                        signed_in: SignedIn::Yes,
+                        signed_in_at: Some(1_790_000_000_000),
+                        buckets: vec![
+                            Bucket {
+                                bucket: "google:pro".into(),
+                                models: BucketModels::Models(vec!["gemini-3-pro".into()]),
+                                state: BucketState::Low,
+                                windows: vec![Window {
+                                    id: "5h".into(),
+                                    left_pct: 12,
+                                    resets_at: Some(1_790_000_600_000),
+                                }],
+                                retry_at: None,
+                            },
+                            Bucket {
+                                bucket: "google:daily".into(),
+                                models: BucketModels::All,
+                                state: BucketState::Unknown,
+                                windows: Vec::new(),
+                                retry_at: None,
+                            },
+                        ],
+                    },
+                    Identity {
+                        vendor: "anthropic".into(),
+                        account: None,
+                        signed_in: SignedIn::Unknown,
+                        signed_in_at: None,
+                        buckets: Vec::new(),
+                    },
+                ],
+                watch: Vec::new(),
+            }
+        }
     }
 
     impl crate::Program for Lister {
@@ -586,6 +672,16 @@ mod tests {
                     },
                     hooks: Vec::new(),
                     bare: false,
+                    preset: false,
+                    methods: [
+                        method::SESSIONS_LIST,
+                        method::SESSIONS_LOCATE,
+                        method::MCP_LIST,
+                        method::CAPACITY,
+                    ]
+                    .into_iter()
+                    .map(|method| (method.to_owned(), 1))
+                    .collect(),
                 })),
                 machine: None,
                 settings: Vec::new(),
@@ -598,6 +694,18 @@ mod tests {
             if method == method::QUOTA {
                 let _: wire::Empty = crate::params(params)?;
                 return crate::result(Self::quota());
+            }
+            if method == method::CAPACITY {
+                let _: wire::Empty = crate::params(params)?;
+                return crate::result(Self::capacity());
+            }
+            if method == method::SESSIONS_LOCATE {
+                let asked: wire::harness::Locate = crate::params(params)?;
+                let word = match asked.external_id.as_str() {
+                    "gone" => crate::refusal::Word::Gone,
+                    _ => crate::refusal::Word::Unknown("cosmic-ray".into()),
+                };
+                return Err(crate::Error::refused(word, "no such conversation"));
             }
             if method == method::SESSIONS_LIST {
                 let asked: wire::harness::List = crate::params(params)?;
@@ -627,14 +735,12 @@ mod tests {
         }
     }
 
-    /// The runtime offers 3 and 4: a program on this crate picks 4 and answers `mcp/list`
+    /// The runtime offers 23 and 24: a program on this crate picks 24 and answers `mcp/list`
     /// with each server's name and its URL bare, or no URL where its host cannot be told
-    /// from a password. Offered 3 alone it picks 3, and the client never sends `mcp/list`
-    /// to it; offered neither, it is refused. Offered 10, it names each listing, and given
-    /// a listing's cursor it answers only what changed since: the whole listing read back
-    /// from that is the one it would give whole. Offered less, it lists whole and names
-    /// nothing. Its skill reads `listed` at every version: as `skill` from 17, as
-    /// `reads_skills: true` before.
+    /// from a password. Offered 23 alone it picks 23, and the client never sends `capacity`
+    /// to it; offered neither, it is refused. It names each listing, and given a listing's
+    /// cursor it answers only what changed since: the whole listing read back from that is
+    /// the one it would give whole. Its skill reads `listed` at every version.
     #[tokio::test]
     async fn a_program_answers_what_its_version_has_and_is_never_asked_what_it_has_not() {
         if std::env::var_os(PROGRAM).is_some() {
@@ -672,9 +778,9 @@ mod tests {
 
         let new = start().await;
         assert_eq!(new.protocol(), None);
-        let initialized = new.initialize(&offer(vec![3, 4])).await.unwrap();
-        assert_eq!(initialized.protocol, 4);
-        assert_eq!(new.protocol(), Some(4));
+        let initialized = new.initialize(&offer(vec![23, 24])).await.unwrap();
+        assert_eq!(initialized.protocol, 24);
+        assert_eq!(new.protocol(), Some(24));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness
@@ -799,31 +905,32 @@ mod tests {
         lists.shutdown().await.unwrap();
 
         let old = start().await;
-        let initialized = old.initialize(&offer(vec![3])).await.unwrap();
-        assert_eq!(initialized.protocol, 3);
-        let asked = old
-            .ask::<method::McpList>(&wire::harness::McpList { cwd: None })
-            .await;
+        let initialized = old.initialize(&offer(vec![23])).await.unwrap();
+        assert_eq!(initialized.protocol, 23);
+        assert!(initialized.harness.as_ref().unwrap().methods.is_empty());
+        let asked = old.ask::<method::Capacity>(&wire::Empty {}).await;
         assert!(matches!(asked, Err(CallError::Unknown)), "{asked:?}");
-        let whole = old
-            .ask::<method::SessionsList>(&wire::harness::List::default())
+        old.ask::<method::McpList>(&wire::harness::McpList { cwd: None })
             .await
             .unwrap();
-        assert_eq!((whole.cursor, whole.after), (None, None));
         old.shutdown().await.unwrap();
 
         let none = start().await;
-        let refused = none.initialize(&offer(vec![2])).await;
+        let refused = none.initialize(&offer(vec![22])).await;
         assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
         none.shutdown().await.unwrap();
     }
 
-    /// A driver is asked `quota` only if it picked 22 or newer. The client does not send it
-    /// to a pick of 21 or older, and the driver's own log shows that it never arrived. With
-    /// 22 it is answered, as the same shape in each direction: a state in snake case, a
-    /// field that is absent in place of `null`, and no field that the protocol does not name.
+    /// A driver that picked 24 is asked `capacity`, never `models` or `quota`, and never a
+    /// method that it does not declare. One that picked 23 is asked `quota` and
+    /// `host/status`, never `capacity`. The driver's own log shows what arrived. `capacity`
+    /// is the same shape in each direction: states in snake case, `"all"` or a list of
+    /// models, an account that is `null` where unknown. A refusal is an outcome at 24, with
+    /// an unknown word kept verbatim at layer `unknown`; at 23 it is `{refused, line}`, with
+    /// `gone` said as 23's `not-found`, and each reads back as the same line.
     #[tokio::test]
-    async fn a_driver_that_picked_21_or_older_is_never_asked_quota() {
+    async fn a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape() {
+        use crate::refusal::{Layer, Word};
         if std::env::var_os(PROGRAM).is_some() {
             let served = crate::serve(|_notifier| Lister::default()).await;
             std::process::exit(i32::from(served.is_err()));
@@ -839,14 +946,14 @@ mod tests {
             config: "/home/a/.config/steery".into(),
             settings: Default::default(),
         };
-        let dir = std::env::temp_dir().join(format!("steery-sdk-quota-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Offered 22: the pick is 22. Offered 21 and older: the pick is 21, or 3.
-        for (offered, picked) in [(vec![3, 21, 22], 22), (vec![3, 21], 21), (vec![3], 3)] {
-            let sent = picked >= crate::QUOTA;
+        for (offered, picked) in [(vec![23, 24], 24), (vec![23], 23)] {
+            let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
-            let this = "client::tests::a_driver_that_picked_21_or_older_is_never_asked_quota";
+            let this =
+                "client::tests::a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape";
             let client = Client::spawn(
                 Path::new("env"),
                 &[
@@ -863,65 +970,96 @@ mod tests {
             let initialized = client.initialize(&offer(offered)).await.unwrap();
             assert_eq!(initialized.protocol, picked);
 
+            let capacity = client.ask::<method::Capacity>(&wire::Empty {}).await;
             let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
+            let models = client.ask::<method::Models>(&wire::Empty {}).await;
             let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
-            if sent {
-                assert_eq!(quota.unwrap(), Lister::quota());
-                // The Lister has no `host/status`: it is sent, and it is not found.
-                assert!(
-                    matches!(host_status, Err(CallError::Unknown)),
-                    "{host_status:?}"
-                );
+            // The Lister has no `host/status`: at 23 it is sent and not found; at 24 it is
+            // not declared, so it is not sent.
+            assert!(
+                matches!(host_status, Err(CallError::Unknown)),
+                "{host_status:?}"
+            );
+            let gone = client
+                .ask::<method::SessionsLocate>(&wire::harness::Locate {
+                    external_id: "gone".into(),
+                })
+                .await;
+            let odd = client
+                .ask::<method::SessionsLocate>(&wire::harness::Locate {
+                    external_id: "x".into(),
+                })
+                .await;
+            let Err(CallError::Refused(gone)) = gone else {
+                panic!("{gone:?}");
+            };
+            let Err(CallError::Refused(odd)) = odd else {
+                panic!("{odd:?}");
+            };
+            assert_eq!(gone.evidence.line, "no such conversation");
+            assert_eq!(odd.word, Word::Unknown("cosmic-ray".into()));
+            assert_eq!(odd.layer, Layer::Unknown);
+            if new {
+                assert_eq!(capacity.unwrap(), Lister::capacity());
+                assert!(matches!(quota, Err(CallError::Unknown)), "{quota:?}");
+                assert!(matches!(models, Err(CallError::Unknown)), "{models:?}");
+                assert_eq!((&gone.word, gone.layer), (&Word::Gone, Layer::Session));
                 let raw = client
-                    .call(method::QUOTA, json!({}), Duration::from_secs(30))
+                    .call(method::CAPACITY, json!({}), Duration::from_secs(30))
                     .await
                     .unwrap();
+                let hash = wire::capacity::Account::of(
+                    "google",
+                    "org-7",
+                    wire::capacity::AccountKind::Org,
+                )
+                .hash;
                 assert_eq!(
                     raw,
-                    json!({"groups": [
-                        {
-                            "group": "gemini",
-                            "models": ["gemini-3-pro"],
-                            "account": "ab".repeat(32),
-                            "state": "low",
-                            "windows": [
-                                {"id": "5h", "left_pct": 12, "resets_at": 1_790_000_000_000_u64},
-                                {"id": "weekly", "left_pct": 64},
-                            ],
-                        },
-                        {
-                            "group": "3p",
-                            "models": ["claude-opus"],
-                            "state": "exhausted",
-                            "windows": [],
-                            "retry_at": 1_790_000_600_000_u64,
-                        },
-                        {"group": "local", "models": [], "state": "signed_out", "windows": []},
-                    ]})
+                    json!({
+                        "models": [{"model": "pro", "vendor": "google",
+                                    "vendor_model": "gemini-3-pro", "levels": ["high"]}],
+                        "identities": [
+                            {
+                                "vendor": "google",
+                                "account": {"hash": hash, "kind": "org"},
+                                "signed_in": "yes",
+                                "signed_in_at": 1_790_000_000_000_u64,
+                                "buckets": [
+                                    {"bucket": "google:pro", "models": ["gemini-3-pro"],
+                                     "state": "low",
+                                     "windows": [{"id": "5h", "left_pct": 12,
+                                                  "resets_at": 1_790_000_600_000_u64}]},
+                                    {"bucket": "google:daily", "models": "all",
+                                     "state": "unknown", "windows": []},
+                                ],
+                            },
+                            {"vendor": "anthropic", "account": null, "signed_in": "unknown",
+                             "buckets": []},
+                        ],
+                        "watch": [],
+                    })
                 );
-                for bad in [json!({"all": true}), json!({"groups": []})] {
+                for bad in [json!({"all": true}), json!({"models": []})] {
                     let refused = client
-                        .call(method::QUOTA, bad, Duration::from_secs(30))
+                        .call(method::CAPACITY, bad, Duration::from_secs(30))
                         .await;
                     assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
                 }
             } else {
-                assert!(matches!(quota, Err(CallError::Unknown)), "{quota:?}");
-                assert!(
-                    matches!(host_status, Err(CallError::Unknown)),
-                    "{host_status:?}"
-                );
+                assert!(matches!(capacity, Err(CallError::Unknown)), "{capacity:?}");
+                assert_eq!(quota.unwrap(), Lister::quota());
+                // `models` is of 23: sent, and the Lister has none.
+                assert!(matches!(models, Err(CallError::Unknown)), "{models:?}");
+                assert_eq!((&gone.word, gone.layer), (&Word::NotFound, Layer::Session));
             }
-            // A request that this version has is sent: the log is read.
-            client
-                .ask::<method::SessionsList>(&wire::harness::List::default())
-                .await
-                .unwrap();
             client.shutdown().await.unwrap();
             let seen = std::fs::read_to_string(&log).unwrap();
-            assert!(seen.contains("asked sessions/list"), "{seen}");
-            assert_eq!(seen.contains("asked quota"), sent, "{seen}");
-            assert_eq!(seen.contains("asked host/status"), sent, "{seen}");
+            assert!(seen.contains("asked sessions/locate"), "{seen}");
+            assert_eq!(seen.contains("asked capacity"), new, "{seen}");
+            assert_eq!(seen.contains("asked quota"), !new, "{seen}");
+            assert_eq!(seen.contains("asked models"), !new, "{seen}");
+            assert_eq!(seen.contains("asked host/status"), !new, "{seen}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

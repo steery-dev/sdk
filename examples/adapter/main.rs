@@ -139,9 +139,10 @@ impl Example {
         if folder.is_dir() {
             Ok(folder)
         } else {
+            // The host is the place that the work runs in: a missing one is the machine's.
             Err(Error::outcome(Outcome {
                 layer: Layer::Machine,
-                ..Outcome::new(Word::Gone, format!("no host {id}"))
+                ..Outcome::new(Word::NoPlace, format!("no host {id}"))
             }))
         }
     }
@@ -181,11 +182,11 @@ impl Example {
     }
 }
 
-/// A file operation that failed, as the refusal a vendor's failure is: the vendor refused
-/// the request.
+/// A file operation that failed, as the refusal a vendor's failure is: the vendor cannot do it
+/// now.
 fn failed(error: impl std::fmt::Display) -> Error {
     Error::outcome(Outcome {
         layer: Layer::Machine,
-        ..Outcome::new(Word::RefusedRequest, error.to_string())
+        ..Outcome::new(Word::Unavailable, error.to_string())
     })
 }

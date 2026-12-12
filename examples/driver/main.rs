@@ -93,6 +93,7 @@ impl Program for Example {
                 preset: false,
                 // From protocol 24 the runtime asks only what a driver declares.
                 methods: [
+                    method::OUTCOME,
                     method::SETUP_PLAN,
                     method::SESSIONS_LIST,
                     method::SESSIONS_LOCATE,

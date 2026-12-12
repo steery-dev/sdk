@@ -4,7 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::wire::capacity::Account;
+use crate::wire::Kind;
+use crate::wire::capacity::{Account, vendor_opt};
 
 /// Each word: its const, its [`Word`] variant, the [`Layer`] and [`Handed`] that it says when the
 /// program gives no other, and whether it is a word of protocol 24 or of 23 alone.
@@ -24,8 +25,8 @@ macro_rules! vocabulary {
         /// [`Word::Unknown`].
         pub const ONLY_23: &[&str] = &[$($name23),*];
 
-        /// A refusal word. An unknown word is [`Word::Unknown`], never an error and never
-        /// another word.
+        /// A refusal word. A word that the reader does not know is [`Word::Unknown`], never an
+        /// error and never another word.
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum Word {
             $( $(#[$doc])* $variant, )*
@@ -75,6 +76,11 @@ macro_rules! vocabulary {
                     _ => Handed::No,
                 }
             }
+
+            /// Whether protocol 24 has the word.
+            fn of_24(&self) -> bool {
+                matches!(self, $( Self::$variant )|*)
+            }
         }
     };
 }
@@ -107,14 +113,15 @@ vocabulary! {
     PolicyRefused = POLICY_REFUSED "policy-refused", Account, No;
     /// The store of the harness has no such conversation. Only a lookup in that store says it.
     Gone = GONE "gone", Session, No;
-    /// The folder that the conversation ran in does not exist now.
+    /// The place that the work runs in does not exist now: the conversation's folder, or a
+    /// host.
     NoPlace = NO_PLACE "no-place", Session, No;
     /// Someone holds the conversation; `evidence.holder` says who.
     Busy = BUSY "busy", Session, No;
     /// A door did not accept a connection, or the whole line, in time.
     NoDoor = NO_DOOR "no-door", Harness, No;
     /// The door accepted the words and did not send an answer.
-    NoAnswer = NO_ANSWER "no-answer", Transport, Maybe;
+    NoAnswer = NO_ANSWER "no-answer", Harness, Maybe;
     /// A stop did not end what ran: something still runs.
     NotStopped = NOT_STOPPED "not-stopped", Harness, No;
     /// A stop named a say, but the turn that runs did not start from that say, or the
@@ -123,11 +130,14 @@ vocabulary! {
     /// The harness refuses a folder that its person did not trust.
     Untrusted = UNTRUSTED "untrusted", Harness, No;
     /// The other side cannot be reached.
-    Offline = OFFLINE "offline", Transport, Maybe;
+    Offline = OFFLINE "offline", Harness, Maybe;
     /// The runtime is older than what the server needs.
     Outdated = OUTDATED "outdated", Steery, No;
     /// Steery's own fault.
     Fault = FAULT "fault", Steery, No;
+    /// A failure that the program cannot classify; its harness's line is `evidence.line`. It
+    /// differs from [`Word::Unknown`], a word that the reader does not know.
+    Unclassified = UNCLASSIFIED "unclassified", Unknown, No;
 
     23:
     /// A live writer is in the conversation (23; 24 says `busy`).
@@ -144,21 +154,75 @@ vocabulary! {
 }
 
 impl Word {
-    /// The word as a program that picked `protocol` says it. From 24 on, it is the word itself.
-    /// To 23, a word that 23 does not have is said as the 23 word that stood for it.
-    pub fn said_in(&self, protocol: u32) -> &str {
-        if protocol >= crate::OUTCOMES {
-            return self.as_str();
-        }
+    /// The words of 23 that stand for this word, nearest first. Each 24 word that 23 also has
+    /// stands for itself.
+    fn stand_ins_23(&self) -> &[&'static str] {
         match self {
-            Self::Gone => NOT_FOUND,
-            Self::Busy => HARNESS_BUSY,
-            Self::Unavailable => LIMITED,
-            Self::ActUnsupported => SELECTION_UNSUPPORTED,
-            Self::HarnessOutdated | Self::ContextFull => START_FAILED,
-            Self::RefusedRequest | Self::PolicyRefused | Self::Outdated | Self::Fault => REFUSED,
-            other => other.as_str(),
+            Self::Limited => &[LIMITED],
+            Self::Unavailable => &[LIMITED, OFFLINE],
+            Self::SignedOut => &[SIGNED_OUT],
+            Self::ModelMissing => &[MODEL_MISSING],
+            Self::SelectionUnsupported | Self::ActUnsupported => &[SELECTION_UNSUPPORTED],
+            Self::NoBinary => &[NO_BINARY],
+            Self::HarnessOutdated | Self::StartFailed | Self::ContextFull => &[START_FAILED],
+            Self::Gone => &[NOT_FOUND],
+            Self::NoPlace => &[NO_PLACE, NOT_FOUND],
+            Self::Busy => &[HARNESS_BUSY, HELD],
+            Self::NoDoor => &[NO_DOOR],
+            Self::NoAnswer => &[NO_ANSWER],
+            Self::NotStopped => &[NOT_STOPPED],
+            Self::OtherTurn => &[OTHER_TURN],
+            Self::Untrusted => &[UNTRUSTED],
+            Self::Offline => &[OFFLINE],
+            Self::HarnessBusy => &[HARNESS_BUSY],
+            Self::NotFound => &[NOT_FOUND],
+            Self::Held => &[HELD],
+            Self::NoSession => &[NO_SESSION],
+            Self::Refused => &[REFUSED],
+            Self::RefusedRequest
+            | Self::PolicyRefused
+            | Self::Outdated
+            | Self::Fault
+            | Self::Unclassified
+            | Self::Unknown(_) => &[],
         }
+    }
+
+    /// The word as a program that picked 23 says it, as a refusal of a method whose 23 words
+    /// are `refuses` ([`crate::method::Method::REFUSES`]): the nearest word of 23 that the
+    /// method lists, else the method's catch-all ([`catch_all_23`]). A driver never chooses a
+    /// word by its pick. Where `refuses` is none (no request of the protocol), the nearest
+    /// word of 23, else `refused`.
+    pub fn said_in_23(&self, refuses: Option<&[&str]>) -> &'static str {
+        let stand_ins = self.stand_ins_23();
+        match refuses {
+            Some(refuses) => stand_ins
+                .iter()
+                .find(|word| refuses.contains(word))
+                .copied()
+                .unwrap_or_else(|| catch_all_23(refuses)),
+            None => stand_ins.first().copied().unwrap_or(REFUSED),
+        }
+    }
+
+    /// The word as a program that picked 24 says it: a word of 23 alone goes out as an unknown
+    /// word, never as the 24 word that replaced it.
+    fn said_in_24(&self) -> Self {
+        if self.of_24() {
+            self.clone()
+        } else {
+            Self::Unknown(self.as_str().to_owned())
+        }
+    }
+}
+
+/// The catch-all of a method of 23 whose words are `refuses`: `start-failed` where it lists
+/// it, else `refused`.
+pub fn catch_all_23(refuses: &[&str]) -> &'static str {
+    if refuses.contains(&START_FAILED) {
+        START_FAILED
+    } else {
+        REFUSED
     }
 }
 
@@ -209,7 +273,7 @@ impl schemars::JsonSchema for Word {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Layer {
-    /// The harness on this machine: its binary, sign-in or model.
+    /// The harness on this machine: its binary, sign-in, model or door.
     Harness,
     /// The model provider as a whole.
     Provider,
@@ -217,7 +281,7 @@ pub enum Layer {
     Account,
     /// The conversation itself.
     Session,
-    /// The machine or its host.
+    /// The machine or its host. Only an adapter and the runtime say it.
     Machine,
     /// What the person asked.
     Person,
@@ -275,7 +339,9 @@ pub enum About {
 #[serde(deny_unknown_fields)]
 pub struct Evidence {
     /// One line for a person, at most [`Evidence::LINE_MAX`] characters: the harness's own
-    /// words where it said some.
+    /// words where it said some. A longer line does not decode.
+    #[serde(deserialize_with = "line")]
+    #[cfg_attr(feature = "schema", schemars(length(max = 600)))]
     pub line: String,
     /// The HTTP status that the vendor answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -286,8 +352,13 @@ pub struct Evidence {
     /// When the subject takes work again, where the vendor said. Milliseconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_at: Option<u64>,
-    /// The model vendor (`anthropic`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The model vendor, a lowercase token (`anthropic`).
+    #[serde(
+        default,
+        deserialize_with = "vendor_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = "^[a-z0-9-]+$")))]
     pub vendor: Option<String>,
     /// The account that refused, where the harness names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -304,6 +375,18 @@ pub struct Evidence {
     /// Which backing of a move it is about. Only the runtime says it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<About>,
+}
+
+/// Reads a line of at most [`Evidence::LINE_MAX`] characters.
+fn line<'de, D: serde::Deserializer<'de>>(given: D) -> Result<String, D::Error> {
+    let line = String::deserialize(given)?;
+    if line.chars().nth(Evidence::LINE_MAX).is_some() {
+        return Err(serde::de::Error::custom(format!(
+            "an evidence line is at most {} characters",
+            Evidence::LINE_MAX
+        )));
+    }
+    Ok(line)
 }
 
 impl Evidence {
@@ -325,8 +408,9 @@ impl Evidence {
 
 /// The one typed result of a failed act (PROTOCOL.md §8): the word, whose matter it is, whether
 /// the words went in, and what it rests on. A refusal of protocol 24 is one, and so is the end
-/// of a turn that failed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// of a turn that failed. An outcome whose word the reader does not know reads at layer
+/// `unknown`, whatever layer it says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Outcome {
@@ -334,6 +418,35 @@ pub struct Outcome {
     pub layer: Layer,
     pub handed: Handed,
     pub evidence: Evidence,
+}
+
+impl<'de> Deserialize<'de> for Outcome {
+    fn deserialize<D: serde::Deserializer<'de>>(given: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Given {
+            word: Word,
+            layer: Layer,
+            handed: Handed,
+            evidence: Evidence,
+        }
+        let Given {
+            word,
+            layer,
+            handed,
+            evidence,
+        } = Given::deserialize(given)?;
+        let layer = match word {
+            Word::Unknown(_) => Layer::Unknown,
+            _ => layer,
+        };
+        Ok(Self {
+            word,
+            layer,
+            handed,
+            evidence,
+        })
+    }
 }
 
 impl Outcome {
@@ -354,16 +467,50 @@ impl Outcome {
         Self::new(word, line.unwrap_or_default())
     }
 
-    /// The `data` of a refusal by a program that picked `protocol`: the outcome itself from
-    /// 24, `{refused, line?}` before.
-    pub(crate) fn data(&self, protocol: u32) -> serde_json::Value {
-        if protocol >= crate::OUTCOMES {
-            return serde_json::to_value(self).unwrap_or_default();
+    /// The outcome as a program of `kind` may say it: a layer that only the runtime says
+    /// (`steery`, `transport`), or `machine` from a driver, reads as `unknown`, with the word
+    /// and the line kept. A program of no known kind (the host channel) may say `machine`.
+    pub fn from_program(mut self, kind: Option<Kind>) -> Self {
+        let forbidden = match self.layer {
+            Layer::Steery | Layer::Transport => true,
+            Layer::Machine => kind == Some(Kind::Harness),
+            _ => false,
+        };
+        if forbidden {
+            self.layer = Layer::Unknown;
         }
-        let mut data = serde_json::json!({ "refused": self.word.said_in(protocol) });
+        self
+    }
+
+    /// The `data` of a refusal by a program that picked `protocol`, of a method whose 23 words
+    /// are `refuses`: the outcome itself from 24, with a word of 23 alone said as unknown;
+    /// `{refused, line?}` before.
+    pub(crate) fn data(&self, protocol: u32, refuses: Option<&[&str]>) -> serde_json::Value {
+        if protocol >= crate::OUTCOMES {
+            let word = self.word.said_in_24();
+            let layer = match word {
+                Word::Unknown(_) => Layer::Unknown,
+                _ => self.layer,
+            };
+            return serde_json::json!({
+                "word": word,
+                "layer": layer,
+                "handed": self.handed,
+                "evidence": self.evidence,
+            });
+        }
+        let mut data = serde_json::json!({ "refused": self.word.said_in_23(refuses) });
         if !self.evidence.line.is_empty() {
             data["line"] = self.evidence.line.as_str().into();
         }
         data
     }
+}
+
+/// Reads the `outcome` of a driver's line or turn end: [`Outcome::from_program`] for a driver.
+pub(crate) fn driver_outcome<'de, D: serde::Deserializer<'de>>(
+    given: D,
+) -> Result<Option<Outcome>, D::Error> {
+    Ok(Option::<Outcome>::deserialize(given)?
+        .map(|outcome| outcome.from_program(Some(Kind::Harness))))
 }

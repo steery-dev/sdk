@@ -55,7 +55,7 @@ pub enum CallError {
 /// One caller waiting for an id's answer.
 struct Waiter {
     serial: u64,
-    answer: oneshot::Sender<Result<Value, CallError>>,
+    answer: oneshot::Sender<Value>,
 }
 
 /// Every id still owed, by id; `None` once the program's output has ended.
@@ -71,8 +71,11 @@ pub struct Client {
     next: AtomicU64,
     /// The protocol version the program picked in `initialize`.
     protocol: OnceLock<u32>,
-    /// The methods that a driver on [`crate::METHODS`] or newer declares, with their versions.
-    /// Unset for an adapter and for an older pick: then each method of the version goes.
+    /// What the program is, after it answered `initialize`.
+    kind: OnceLock<wire::Kind>,
+    /// For a driver on [`crate::METHODS`] or newer, each method that both sides declare, at
+    /// the version that they agree on ([`method::agreed`]). Unset for an adapter and for an
+    /// older pick: then each method of the version goes.
     methods: OnceLock<BTreeMap<String, u32>>,
     reader: tokio::task::JoinHandle<()>,
 }
@@ -116,6 +119,7 @@ impl Client {
             notifications: Mutex::new(Some(notifications)),
             next: AtomicU64::new(1),
             protocol: OnceLock::new(),
+            kind: OnceLock::new(),
             methods: OnceLock::new(),
             reader,
         })
@@ -138,10 +142,19 @@ impl Client {
         }
         initialized.check().map_err(CallError::Invalid)?;
         let _ = self.protocol.set(initialized.protocol);
+        let _ = self.kind.set(initialized.program.kind);
         if initialized.protocol >= crate::METHODS
             && let Some(harness) = &initialized.harness
         {
-            let _ = self.methods.set(harness.methods.clone());
+            let agreed = harness
+                .methods
+                .keys()
+                .filter_map(|name| {
+                    method::agreed(&harness.methods, params.methods.as_ref(), name)
+                        .map(|version| (name.clone(), version))
+                })
+                .collect();
+            let _ = self.methods.set(agreed);
         }
         Ok(initialized)
     }
@@ -151,10 +164,11 @@ impl Client {
         self.protocol.get().copied()
     }
 
-    /// The version of `method` that the program answers: the one that its driver declares
-    /// from [`crate::METHODS`] on, else 1 for each method of the version that it picked. None
-    /// where it does not answer it.
-    pub fn declared(&self, method: &str) -> Option<u32> {
+    /// The version of `method` (or of [`method::OUTCOME`]) that the runtime and the program
+    /// agreed on: the lower of the two that they declare, from [`crate::METHODS`] on; else 1
+    /// for each method of the version that it picked. None where either side does not declare
+    /// it. Each side sends only the fields of that version.
+    pub fn agreed(&self, method: &str) -> Option<u32> {
         match self.methods.get() {
             Some(methods) => methods.get(method).copied(),
             None => Some(1),
@@ -163,18 +177,27 @@ impl Client {
 
     /// Send the request `M` with `params`, wait at most its bound (PROTOCOL.md §9), and read
     /// the answer as its result. A request that the version that the program picked does not
-    /// have, or that its driver does not declare, gives [`CallError::Unknown`]. The client
-    /// does not send it.
+    /// have, or that the two sides did not both declare, gives [`CallError::Unknown`]. The
+    /// client does not send it. It sends `params` in the shape of the picked version
+    /// ([`wire::said_in`]), and reads an answer with a field that the version has not as
+    /// [`CallError::Invalid`] ([`wire::check_said`]).
     pub async fn ask<M: method::Method>(&self, params: &M::Params) -> Result<M::Result, CallError> {
         let unasked = self
             .protocol()
             .is_some_and(|picked| picked < M::SINCE || picked >= M::UNTIL);
-        let undeclared = M::NAME != method::SHUTDOWN && self.declared(M::NAME).is_none();
+        let undeclared = M::NAME != method::SHUTDOWN && self.agreed(M::NAME).is_none();
         if unasked || undeclared {
             return Err(CallError::Unknown);
         }
-        let params = serde_json::to_value(params).map_err(|e| CallError::Invalid(e.to_string()))?;
+        let mut params =
+            serde_json::to_value(params).map_err(|e| CallError::Invalid(e.to_string()))?;
+        if let Some(picked) = self.protocol() {
+            wire::said_in(picked, M::NAME, &mut params);
+        }
         let answer = self.call(M::NAME, params, M::BOUND).await?;
+        if let Some(picked) = self.protocol() {
+            wire::check_said(picked, M::NAME, &answer).map_err(CallError::Invalid)?;
+        }
         serde_json::from_value(answer).map_err(|e| CallError::Invalid(e.to_string()))
     }
 
@@ -230,7 +253,7 @@ impl Client {
             return Err(error);
         }
         match tokio::time::timeout_at(deadline, answered).await {
-            Ok(Ok(answer)) => answer,
+            Ok(Ok(message)) => self::answer(&message, self.protocol(), self.kind.get().copied()),
             Ok(Err(_)) => Err(CallError::Closed),
             Err(_) => {
                 // A late answer is dropped.
@@ -358,17 +381,23 @@ async fn read(
             pending.as_mut().and_then(|pending| pending.remove(&key))
         };
         for waiter in waiters.into_iter().flatten() {
-            let _ = waiter.answer.send(answer(&message));
+            let _ = waiter.answer.send(message.clone());
         }
     }
     // Every waiter's sender is dropped with the map: each reads as closed.
     pending.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
-/// What one answer says. A refusal is read by its shape, since a `host/call` carries the
-/// refusal of whichever program answered: an outcome (`word`) is protocol 24's, and
-/// `{refused, line?}` is 23's.
-fn answer(message: &Value) -> Result<Value, CallError> {
+/// What one answer says, from a program that picked `protocol` and is of `kind` (both unknown
+/// on the host channel). A refusal is read by its shape: an outcome (`word`) is protocol 24's,
+/// and `{refused, line?}` is 23's. A program that picked a version says its own shape only;
+/// on the host channel, a `host/call` carries the refusal of whichever program answered. An
+/// outcome reads as its program may say it ([`Outcome::from_program`]).
+fn answer(
+    message: &Value,
+    protocol: Option<u32>,
+    kind: Option<wire::Kind>,
+) -> Result<Value, CallError> {
     let Some(error) = message.get("error") else {
         return Ok(message.get("result").cloned().unwrap_or(Value::Null));
     };
@@ -377,16 +406,28 @@ fn answer(message: &Value) -> Result<Value, CallError> {
         value.and_then(Value::as_str)
     }
     let message = text(error.get("message")).unwrap_or_default().to_owned();
+    let outcomes = protocol.map(|picked| picked >= crate::OUTCOMES);
     Err(match code {
         REFUSED_CODE => match error.get("data") {
-            Some(data) if data.get("word").is_some() => match Outcome::deserialize(data) {
-                Ok(outcome) => CallError::Refused(Box::new(outcome)),
-                Err(e) => CallError::Invalid(format!("a refusal that is no outcome: {e}")),
+            Some(data) if data.get("word").is_some() => match outcomes {
+                Some(false) => {
+                    CallError::Invalid("a refusal of protocol 23 that is an outcome".into())
+                }
+                _ => match Outcome::deserialize(data) {
+                    Ok(outcome) => CallError::Refused(Box::new(outcome.from_program(kind))),
+                    Err(e) => CallError::Invalid(format!("a refusal that is no outcome: {e}")),
+                },
             },
-            data => CallError::Refused(Box::new(Outcome::read_23(
-                text(data.and_then(|data| data.get("refused"))),
-                text(data.and_then(|data| data.get("line"))).map(str::to_owned),
-            ))),
+            _ if outcomes == Some(true) => {
+                CallError::Invalid("a refusal of protocol 24 that is no outcome".into())
+            }
+            data => CallError::Refused(Box::new(
+                Outcome::read_23(
+                    text(data.and_then(|data| data.get("refused"))),
+                    text(data.and_then(|data| data.get("line"))).map(str::to_owned),
+                )
+                .from_program(kind),
+            )),
         },
         UNKNOWN_CODE => CallError::Unknown,
         INVALID_CODE => CallError::Invalid(message),
@@ -570,8 +611,8 @@ mod tests {
             Capacity {
                 models: vec![Model {
                     model: "pro".into(),
-                    vendor: "google".into(),
-                    vendor_model: "gemini-3-pro".into(),
+                    vendor: Some("google".into()),
+                    vendor_model: Some("gemini-3-pro".into()),
                     levels: vec!["high".into()],
                     runs: Vec::new(),
                     cost: None,
@@ -579,7 +620,7 @@ mod tests {
                 identities: vec![
                     Identity {
                         vendor: "google".into(),
-                        account: Some(Account::of("google", "org-7", AccountKind::Org)),
+                        account: Some(Account::of("google", "org-7", AccountKind::Org).unwrap()),
                         signed_in: SignedIn::Yes,
                         signed_in_at: Some(1_790_000_000_000),
                         buckets: vec![
@@ -592,6 +633,7 @@ mod tests {
                                     left_pct: 12,
                                     resets_at: Some(1_790_000_600_000),
                                 }],
+                                vendor_said: false,
                                 retry_at: None,
                             },
                             Bucket {
@@ -599,6 +641,7 @@ mod tests {
                                 models: BucketModels::All,
                                 state: BucketState::Unknown,
                                 windows: Vec::new(),
+                                vendor_said: false,
                                 retry_at: None,
                             },
                         ],
@@ -674,6 +717,8 @@ mod tests {
                     bare: false,
                     preset: false,
                     methods: [
+                        method::OUTCOME,
+                        method::SETUP_PLAN,
                         method::SESSIONS_LIST,
                         method::SESSIONS_LOCATE,
                         method::MCP_LIST,
@@ -765,6 +810,7 @@ mod tests {
             .unwrap()
         };
         let offer = |protocol: Vec<u32>| wire::InitializeParams {
+            methods: (!protocol.contains(&23)).then(method::spoken),
             protocol,
             runtime: wire::Runtime {
                 release: "7.0.0".into(),
@@ -936,6 +982,7 @@ mod tests {
             std::process::exit(i32::from(served.is_err()));
         }
         let offer = |protocol: Vec<u32>| wire::InitializeParams {
+            methods: (!protocol.contains(&23)).then(method::spoken),
             protocol,
             runtime: wire::Runtime {
                 release: "7.0.0".into(),
@@ -948,7 +995,8 @@ mod tests {
         };
         let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (offered, picked) in [(vec![23, 24], 24), (vec![23], 23)] {
+        // Offered 24 alone, the runtime declares its methods too.
+        for (offered, picked) in [(vec![24], 24), (vec![23], 23)] {
             let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
@@ -997,8 +1045,16 @@ mod tests {
                 panic!("{odd:?}");
             };
             assert_eq!(gone.evidence.line, "no such conversation");
-            assert_eq!(odd.word, Word::Unknown("cosmic-ray".into()));
+            // A word that the reader does not know stays verbatim at 24; at 23 it goes out as
+            // the method's catch-all.
+            let odd_word = if picked >= crate::OUTCOMES {
+                Word::Unknown("cosmic-ray".into())
+            } else {
+                Word::Refused
+            };
+            assert_eq!(odd.word, odd_word);
             assert_eq!(odd.layer, Layer::Unknown);
+            assert_eq!(client.agreed(method::SESSIONS_READ).is_some(), !new);
             if new {
                 assert_eq!(capacity.unwrap(), Lister::capacity());
                 assert!(matches!(quota, Err(CallError::Unknown)), "{quota:?}");
@@ -1013,6 +1069,7 @@ mod tests {
                     "org-7",
                     wire::capacity::AccountKind::Org,
                 )
+                .unwrap()
                 .hash;
                 assert_eq!(
                     raw,

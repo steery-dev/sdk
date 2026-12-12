@@ -27,10 +27,20 @@ pub struct Capacity {
 pub struct Model {
     /// Its id, as the harness spells it: what `start` and `pick` take.
     pub model: String,
-    /// The vendor that serves it (`anthropic`, `google`).
-    pub vendor: String,
-    /// The vendor's own id of the model (`claude-opus-4-5`).
-    pub vendor_model: String,
+    /// The vendor that serves it, a lowercase token (`anthropic`, `google`). Absent: the
+    /// driver cannot name it (an alias, a model of a provider that the harness hides). A model
+    /// with no vendor maps to no bucket, so its allowance reads `unknown`.
+    #[serde(
+        default,
+        deserialize_with = "vendor_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = "^[a-z0-9-]+$")))]
+    pub vendor: Option<String>,
+    /// The vendor's own id of the model (`claude-opus-4-5`). Absent: the driver cannot name
+    /// it; a run's `ended.vendor_model` names it later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_model: Option<String>,
     /// The thinking levels that it takes, in the harness's own words.
     pub levels: Vec<String>,
     /// Where the model is an alias, the `vendor_model`s that it runs. Empty: it runs itself.
@@ -47,7 +57,9 @@ pub struct Model {
 #[cfg_attr(feature = "schema", schemars(rename = "CapacityIdentity"))]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
-    /// The vendor.
+    /// The vendor, a lowercase token.
+    #[serde(deserialize_with = "vendor")]
+    #[cfg_attr(feature = "schema", schemars(regex(pattern = "^[a-z0-9-]+$")))]
     pub vendor: String,
     /// The account. `null`: the harness names none, so it is explicitly unknown.
     pub account: Option<Account>,
@@ -77,10 +89,12 @@ pub struct Account {
 
 impl Account {
     /// The account whose most specific non-secret id at `vendor` is `id`, which names `kind`.
-    /// Never pass a token, a key or an email.
-    pub fn of(vendor: &str, id: &str, kind: AccountKind) -> Self {
+    /// Never pass a token, a key or an email. The error says why `vendor` is no lowercase
+    /// token (`[a-z0-9-]+`).
+    pub fn of(vendor: &str, id: &str, kind: AccountKind) -> Result<Self, String> {
         use sha2::{Digest, Sha256};
         use std::fmt::Write;
+        token(vendor)?;
         let digest = Sha256::new()
             .chain_update("steery-account:")
             .chain_update(vendor)
@@ -91,8 +105,39 @@ impl Account {
         for byte in digest {
             let _ = write!(hash, "{byte:02x}");
         }
-        Self { hash, kind }
+        Ok(Self { hash, kind })
     }
+}
+
+/// Whether `vendor` is a lowercase token: `[a-z0-9-]+`.
+fn token(vendor: &str) -> Result<(), String> {
+    let token = !vendor.is_empty()
+        && vendor
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if token {
+        Ok(())
+    } else {
+        Err(format!("the vendor {vendor:?} is not a lowercase token"))
+    }
+}
+
+/// Reads a vendor: a lowercase token.
+fn vendor<'de, D: serde::Deserializer<'de>>(given: D) -> Result<String, D::Error> {
+    let vendor = String::deserialize(given)?;
+    token(&vendor).map_err(serde::de::Error::custom)?;
+    Ok(vendor)
+}
+
+/// Reads an optional vendor: a lowercase token where present.
+pub(crate) fn vendor_opt<'de, D: serde::Deserializer<'de>>(
+    given: D,
+) -> Result<Option<String>, D::Error> {
+    let vendor = Option::<String>::deserialize(given)?;
+    if let Some(vendor) = &vendor {
+        token(vendor).map_err(serde::de::Error::custom)?;
+    }
+    Ok(vendor)
 }
 
 /// Reads 64 lowercase hex digits.
@@ -131,8 +176,10 @@ pub enum SignedIn {
     Unknown,
 }
 
-/// One allowance of an account, as the vendor counts it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One allowance of an account, as the vendor counts it. A bucket that says `ok`, `low` or
+/// `exhausted` rests on at least one counted window or on the vendor's own word
+/// (`vendor_said`); one that rests on neither does not decode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Bucket {
@@ -144,9 +191,43 @@ pub struct Bucket {
     pub state: BucketState,
     /// Each window that the vendor counts, with what is left. Empty where it counts none.
     pub windows: Vec<Window>,
+    /// The vendor itself said `state` (its own state word), where no window counts it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vendor_said: bool,
     /// When it takes work again, where the vendor refused for it. Milliseconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_at: Option<u64>,
+}
+
+impl<'de> Deserialize<'de> for Bucket {
+    fn deserialize<D: serde::Deserializer<'de>>(given: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Given {
+            bucket: String,
+            models: BucketModels,
+            state: BucketState,
+            windows: Vec<Window>,
+            #[serde(default)]
+            vendor_said: bool,
+            #[serde(default)]
+            retry_at: Option<u64>,
+        }
+        let given = Given::deserialize(given)?;
+        if given.state != BucketState::Unknown && given.windows.is_empty() && !given.vendor_said {
+            return Err(serde::de::Error::custom(
+                "a bucket that is not `unknown` needs a counted window or `vendor_said`",
+            ));
+        }
+        Ok(Self {
+            bucket: given.bucket,
+            models: given.models,
+            state: given.state,
+            windows: given.windows,
+            vendor_said: given.vendor_said,
+            retry_at: given.retry_at,
+        })
+    }
 }
 
 /// The models that spend a bucket: at least one `vendor_model`, or every model of the account.
@@ -201,8 +282,8 @@ impl schemars::JsonSchema for BucketModels {
     }
 }
 
-/// What a bucket can do now. `ok` and `low` rest on counted windows or the vendor's own word;
-/// with no count, it is `unknown`.
+/// What a bucket can do now. `ok`, `low` and `exhausted` rest on counted windows or the vendor's
+/// own word; with neither, it is `unknown`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -224,9 +305,20 @@ pub enum BucketState {
 pub struct Window {
     /// The span, as the vendor counts it: `5h`, `weekly`.
     pub id: String,
-    /// What is left, from 0 to 100.
+    /// What is left, from 0 to 100. More does not decode.
+    #[serde(deserialize_with = "percent")]
+    #[cfg_attr(feature = "schema", schemars(range(max = 100)))]
     pub left_pct: u8,
     /// When it is full again. Milliseconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
+}
+
+/// Reads a share from 0 to 100.
+fn percent<'de, D: serde::Deserializer<'de>>(given: D) -> Result<u8, D::Error> {
+    let percent = u8::deserialize(given)?;
+    if percent > 100 {
+        return Err(serde::de::Error::custom("a share is at most 100"));
+    }
+    Ok(percent)
 }

@@ -25,6 +25,7 @@ pub mod start;
 pub mod wire;
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -200,13 +201,14 @@ impl Error {
         Self::Invalid(why.into())
     }
 
-    /// The JSON-RPC error, as a program that picked `protocol` says it.
-    fn to_json(&self, protocol: u32) -> Value {
+    /// The JSON-RPC error, as a program that picked `protocol` says it, as a refusal of a
+    /// method whose 23 words are `refuses`.
+    fn to_json(&self, protocol: u32, refuses: Option<&[&str]>) -> Value {
         match self {
             Self::Refused(outcome) => json!({
                 "code": REFUSED_CODE,
                 "message": self.to_string(),
-                "data": outcome.data(protocol),
+                "data": outcome.data(protocol, refuses),
             }),
             Self::Unknown => json!({ "code": UNKNOWN_CODE, "message": self.to_string() }),
             Self::Invalid(why) => json!({ "code": INVALID_CODE, "message": why }),
@@ -224,16 +226,20 @@ pub fn result<T: Serialize>(value: T) -> Result<Value, Error> {
     serde_json::to_value(value).map_err(|e| Error::Invalid(e.to_string()))
 }
 
-/// Sends the notifications of a program to the runtime, in order with its answers.
+/// Sends the notifications of a program to the runtime, in order with its answers, in the
+/// shape of the version that the program picked ([`wire::said_in`]).
 #[derive(Clone)]
 pub struct Notifier {
     out: mpsc::UnboundedSender<Option<Vec<u8>>>,
+    /// The version that the program picked; 0 until it answered `initialize`.
+    protocol: Arc<AtomicU32>,
 }
 
 impl Notifier {
     /// Send `method` with `params`. After the runtime closes the program, the notifier
     /// drops the message.
-    pub fn notify(&self, method: &str, params: Value) {
+    pub fn notify(&self, method: &str, mut params: Value) {
+        wire::said_in(self.protocol.load(Ordering::SeqCst), method, &mut params);
         let message = json!({ "jsonrpc": "2.0", "method": method, "params": params });
         let _ = self.out.send(Some(frame::encode(&message)));
     }
@@ -310,7 +316,11 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
         }
         stdout.flush().await
     });
-    let program = Arc::new(make(Notifier { out: out.clone() }));
+    let protocol = Arc::new(AtomicU32::new(0));
+    let program = Arc::new(make(Notifier {
+        out: out.clone(),
+        protocol: protocol.clone(),
+    }));
     let memo = Arc::new(Mutex::new(Memo::default()));
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut line = Vec::new();
@@ -402,18 +412,26 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
                         .said()
                         .map_err(|e| Error::Invalid(e.to_string()))?;
                     picked = Some(initialized.protocol);
+                    protocol.store(initialized.protocol, Ordering::SeqCst);
                     Ok(said)
                 });
-            give(&memo, &out, key, &id, answered, picked.unwrap_or_default());
+            let picked = picked.unwrap_or_default();
+            give(&memo, &out, key, &id, answered, picked, &method);
             continue;
         }
-        let protocol = picked.unwrap_or_default();
+        let picked = picked.unwrap_or_default();
         let program = program.clone();
         let memo = memo.clone();
         let out = out.clone();
         calls.spawn(async move {
-            let answered = program.call(&method, params).await;
-            give(&memo, &out, key, &id, answered, protocol);
+            let answered = match wire::check_said(picked, &method, &params) {
+                Err(why) => Err(Error::Invalid(why)),
+                Ok(()) => program.call(&method, params).await.map(|mut result| {
+                    wire::said_in(picked, &method, &mut result);
+                    result
+                }),
+            };
+            give(&memo, &out, key, &id, answered, picked, &method);
         });
     }
     while calls.join_next().await.is_some() {}
@@ -428,7 +446,8 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
 }
 
 /// Answer `id`, as many times as it was sent, and keep the answer for its next sending. A
-/// refusal takes the shape of `protocol`, the version that the program picked.
+/// refusal takes the shape of `protocol`, the version that the program picked, and of
+/// `method`'s refusal words of 23.
 fn give(
     memo: &Mutex<Memo>,
     out: &mpsc::UnboundedSender<Option<Vec<u8>>>,
@@ -436,10 +455,15 @@ fn give(
     id: &Value,
     answered: Result<Value, Error>,
     protocol: u32,
+    method: &str,
 ) {
     let message = match answered {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error.to_json(protocol) }),
+        Err(error) => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": error.to_json(protocol, method::refuses(method)),
+        }),
     };
     let line = frame::encode(&message);
     let times = {

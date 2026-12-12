@@ -344,7 +344,7 @@
     },
     "Bucket": {
       "additionalProperties": false,
-      "description": "One allowance of an account, as the vendor counts it.",
+      "description": "One allowance of an account, as the vendor counts it. A bucket that says `ok`, `low` or\n`exhausted` rests on at least one counted window or on the vendor's own word\n(`vendor_said`); one that rests on neither does not decode.",
       "properties": {
         "bucket": {
           "description": "The vendor's id of the allowance, with the vendor first: `anthropic:weekly-opus`.",
@@ -363,6 +363,10 @@
         "state": {
           "$ref": "#/$defs/BucketState",
           "description": "What it can do now."
+        },
+        "vendor_said": {
+          "description": "The vendor itself said `state` (its own state word), where no window counts it.",
+          "type": "boolean"
         },
         "windows": {
           "description": "Each window that the vendor counts, with what is left. Empty where it counts none.",
@@ -395,7 +399,7 @@
       ]
     },
     "BucketState": {
-      "description": "What a bucket can do now. `ok` and `low` rest on counted windows or the vendor's own word;\nwith no count, it is `unknown`.",
+      "description": "What a bucket can do now. `ok`, `low` and `exhausted` rest on counted windows or the vendor's\nown word; with neither, it is `unknown`.",
       "oneOf": [
         {
           "const": "ok",
@@ -577,7 +581,8 @@
           "type": "integer"
         },
         "vendor": {
-          "description": "The vendor.",
+          "description": "The vendor, a lowercase token.",
+          "pattern": "^[a-z0-9-]+$",
           "type": "string"
         }
       },
@@ -616,18 +621,17 @@
           "type": "array"
         },
         "vendor": {
-          "description": "The vendor that serves it (`anthropic`, `google`).",
+          "description": "The vendor that serves it, a lowercase token (`anthropic`, `google`). Absent: the\ndriver cannot name it (an alias, a model of a provider that the harness hides). A model\nwith no vendor maps to no bucket, so its allowance reads `unknown`.",
+          "pattern": "^[a-z0-9-]+$",
           "type": "string"
         },
         "vendor_model": {
-          "description": "The vendor's own id of the model (`claude-opus-4-5`).",
+          "description": "The vendor's own id of the model (`claude-opus-4-5`). Absent: the driver cannot name\nit; a run's `ended.vendor_model` names it later.",
           "type": "string"
         }
       },
       "required": [
         "model",
-        "vendor",
-        "vendor_model",
         "levels"
       ],
       "type": "object"
@@ -1725,7 +1729,8 @@
           "description": "Who holds the conversation, for `busy`."
         },
         "line": {
-          "description": "One line for a person, at most [`Evidence::LINE_MAX`] characters: the harness's own\nwords where it said some.",
+          "description": "One line for a person, at most [`Evidence::LINE_MAX`] characters: the harness's own\nwords where it said some. A longer line does not decode.",
+          "maxLength": 600,
           "type": "string"
         },
         "retry_at": {
@@ -1742,7 +1747,8 @@
           "type": "integer"
         },
         "vendor": {
-          "description": "The model vendor (`anthropic`).",
+          "description": "The model vendor, a lowercase token (`anthropic`).",
+          "pattern": "^[a-z0-9-]+$",
           "type": "string"
         },
         "vendor_code": {
@@ -2534,7 +2540,7 @@
             "minimum": 0,
             "type": "integer"
           },
-          "description": "Each method that the driver answers, with the newest version of it that the driver\nspeaks (version 24, [`crate::METHODS`]): `{\"capacity\": 1, \"start\": 1}`. It speaks each\nolder version too. The runtime sends only these methods, each at the newest version\nthat both speak. Every method of protocol 24 is at version 1. Empty from a driver that\npicked an older protocol.",
+          "description": "Each method that the driver answers, and `outcome` (the shape of an outcome), with the\nnewest version of each that the driver speaks (version 24, [`crate::METHODS`]):\n`{\"capacity\": 1, \"outcome\": 1}`. The version that the two sides use is the lower of the\ntwo that they declare ([`crate::method::agreed`]); each side sends only the fields of\nthat version. The runtime sends only these methods. Every method of protocol 24 is at\nversion 1. Empty from a driver that picked an older protocol.",
           "type": "object"
         },
         "minimum": {
@@ -3364,6 +3370,15 @@
           "description": "The person's home folder.",
           "type": "string"
         },
+        "methods": {
+          "additionalProperties": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Each method, and `outcome`, with the newest version of it that the runtime speaks\n(version 24, [`crate::method::spoken`]). The runtime sends it only where it offers no\nversion below 24: a program of 23 refuses a field that it does not know. Absent: the\nruntime speaks version 1 of each.",
+          "type": "object"
+        },
         "protocol": {
           "description": "The protocol versions the runtime speaks.",
           "items": {
@@ -3555,7 +3570,7 @@
       "oneOf": [
         {
           "const": "harness",
-          "description": "The harness on this machine: its binary, sign-in or model.",
+          "description": "The harness on this machine: its binary, sign-in, model or door.",
           "type": "string"
         },
         {
@@ -3575,7 +3590,7 @@
         },
         {
           "const": "machine",
-          "description": "The machine or its host.",
+          "description": "The machine or its host. Only an adapter and the runtime say it.",
           "type": "string"
         },
         {
@@ -4801,7 +4816,7 @@
     },
     "Outcome": {
       "additionalProperties": false,
-      "description": "The one typed result of a failed act (PROTOCOL.md §8): the word, whose matter it is, whether\nthe words went in, and what it rests on. A refusal of protocol 24 is one, and so is the end\nof a turn that failed.",
+      "description": "The one typed result of a failed act (PROTOCOL.md §8): the word, whose matter it is, whether\nthe words went in, and what it rests on. A refusal of protocol 24 is one, and so is the end\nof a turn that failed. An outcome whose word the reader does not know reads at layer\n`unknown`, whatever layer it says.",
       "properties": {
         "evidence": {
           "$ref": "#/$defs/Evidence"
@@ -4837,7 +4852,8 @@
             "untrusted",
             "offline",
             "outdated",
-            "fault"
+            "fault",
+            "unclassified"
           ],
           "type": "string"
         }
@@ -7746,9 +7762,9 @@
           "type": "string"
         },
         "left_pct": {
-          "description": "What is left, from 0 to 100.",
+          "description": "What is left, from 0 to 100. More does not decode.",
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },

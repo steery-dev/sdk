@@ -1696,7 +1696,11 @@ pub struct TurnLine {
     pub stage: Option<Stage>,
     /// What this line says went wrong, typed once by the driver (version 24,
     /// [`crate::OUTCOMES`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "crate::refusal::driver_outcome",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub outcome: Option<Outcome>,
     /// The events of the named conversation that this line gives. Each has the id that
     /// `sessions/read` gives the same fact.
@@ -1738,7 +1742,11 @@ pub struct Ended {
     pub error: Option<String>,
     /// Why it failed or was interrupted, from the harness's end state (version 24,
     /// [`crate::OUTCOMES`]). Absent where it finished.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "crate::refusal::driver_outcome",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub outcome: Option<Outcome>,
     /// The account that the turn ran on, where the harness names it (version 24,
     /// [`crate::CAPACITY`]).

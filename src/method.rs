@@ -74,6 +74,15 @@ macro_rules! requests {
                 _ => None,
             }
         }
+
+        /// The 23 refusal words of the request named `name` ([`Method::REFUSES`]). `None` for
+        /// a name that is not a request of the protocol.
+        pub fn refuses(name: &str) -> Option<&'static [&'static str]> {
+            match name {
+                $($value => Some(<$marker as Method>::REFUSES),)*
+                _ => None,
+            }
+        }
     };
 }
 
@@ -240,6 +249,63 @@ requests! {
     /// method). Its `since` has no meaning on the host channel, whose own version is
     /// `host/hello`'s: it only gates [`crate::client::Client::ask`].
     HostStatus, HOST_STATUS = "host/status": wire::Empty => host::HostStatus, seconds(30), [] since 22;
+}
+
+/// The key of a declaration of methods that versions the shape of [`crate::refusal::Outcome`]
+/// and its `Evidence`, beside the methods (PROTOCOL.md §3).
+pub const OUTCOME: &str = "outcome";
+
+/// Every method of a driver in protocol 24 (PROTOCOL.md §4): the names that a driver's
+/// `methods` can declare, beside [`OUTCOME`].
+pub const DRIVER: &[&str] = &[
+    SETUP_PLAN,
+    NEEDS_GIVE,
+    SESSIONS_LIST,
+    SESSIONS_LOCATE,
+    SESSIONS_READ,
+    SESSIONS_FOLD,
+    HOOK_READ,
+    HOOK_ANSWER,
+    MCP_LIST,
+    HELD,
+    IDLE,
+    CAPACITY,
+    START,
+    TURN_READ,
+    STOP,
+    RECEIPT_MARK,
+    RECEIPT_FIND,
+    READER,
+    READER_READ,
+    TERMINAL,
+    SAY,
+    PICK,
+];
+
+/// The version of each method, and of [`OUTCOME`], that this crate speaks: what a runtime on
+/// it declares in `initialize` (PROTOCOL.md §3). Every one is version 1 in protocol 24.
+pub fn spoken() -> std::collections::BTreeMap<String, u32> {
+    DRIVER
+        .iter()
+        .chain(&[OUTCOME])
+        .map(|name| ((*name).to_owned(), 1))
+        .collect()
+}
+
+/// The version of `name` that two sides agree on: the lower of the two that they declare.
+/// `runtime` absent: the runtime offered 23 too, and speaks version 1 of everything. `None`
+/// where either side does not declare it.
+pub fn agreed(
+    driver: &std::collections::BTreeMap<String, u32>,
+    runtime: Option<&std::collections::BTreeMap<String, u32>>,
+    name: &str,
+) -> Option<u32> {
+    let ours = driver.get(name).copied()?;
+    let theirs = match runtime {
+        Some(runtime) => runtime.get(name).copied()?,
+        None => 1,
+    };
+    Some(ours.min(theirs))
 }
 
 /// How long control waits for a `host/call` that carries the request named `name`: the

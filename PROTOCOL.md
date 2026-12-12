@@ -978,9 +978,11 @@ here, and each account that it can run them on. The runtime asks it of a driver 
 changes, and at least every 5 minutes. It reports every installed harness of each host: an
 answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
 
-- A **Model** is `{model, vendor?, vendor_model?, levels: [string], runs?: [string],
+- A **Model** is `{model, label?, vendor?, vendor_model?, levels: [string], runs?: [string],
   cost?}`. The default model of the harness comes first. `model` is as the harness spells it,
-  which `start` and `pick` take. `vendor` serves it, a lowercase token (`[a-z0-9-]+`:
+  which `start` and `pick` take. `label` is its name as a person reads it, as `models` gave it
+  (`Opus to plan, Sonnet to work`); absent, a person reads `model`. `vendor` serves it, a
+  lowercase token (`[a-z0-9-]+`:
   `anthropic`). `vendor_model` is the vendor's own id (`claude-opus-4-5`): the one id of the
   model on every witness, bucket and run. Each is absent where the driver cannot name it (an
   alias such as Claude Code's `opus`, a model of a provider that the harness does not name);

@@ -602,6 +602,10 @@
           "format": "double",
           "type": "number"
         },
+        "label": {
+          "description": "Its name as a person reads it (`Opus to plan, Sonnet to work`). Absent: `model`.",
+          "type": "string"
+        },
         "levels": {
           "description": "The thinking levels that it takes, in the harness's own words.",
           "items": {

@@ -27,6 +27,9 @@ pub struct Capacity {
 pub struct Model {
     /// Its id, as the harness spells it: what `start` and `pick` take.
     pub model: String,
+    /// Its name as a person reads it (`Opus to plan, Sonnet to work`). Absent: `model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// The vendor that serves it, a lowercase token (`anthropic`, `google`). Absent: the
     /// driver cannot name it (an alias, a model of a provider that the harness hides). A model
     /// with no vendor maps to no bucket, so its allowance reads `unknown`.

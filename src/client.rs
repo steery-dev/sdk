@@ -611,6 +611,7 @@ mod tests {
             Capacity {
                 models: vec![Model {
                     model: "pro".into(),
+                    label: Some("Gemini 3 Pro".into()),
                     vendor: Some("google".into()),
                     vendor_model: Some("gemini-3-pro".into()),
                     levels: vec!["high".into()],
@@ -1074,7 +1075,7 @@ mod tests {
                 assert_eq!(
                     raw,
                     json!({
-                        "models": [{"model": "pro", "vendor": "google",
+                        "models": [{"model": "pro", "label": "Gemini 3 Pro", "vendor": "google",
                                     "vendor_model": "gemini-3-pro", "levels": ["high"]}],
                         "identities": [
                             {

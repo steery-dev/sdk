@@ -645,6 +645,14 @@
           "description": "Its id, as the harness spells it: what `start` and `pick` take.",
           "type": "string"
         },
+        "reach": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/CapacityReach"
+            }
+          ],
+          "description": "Whether the harness reaches the endpoint that its own configuration names for this\nmodel, as the driver found it for this answer. Absent: the driver cannot tell."
+        },
         "runs": {
           "description": "Where the model is an alias, the `vendor_model`s that it runs. Empty: it runs itself.",
           "items": {
@@ -667,6 +675,38 @@
         "levels"
       ],
       "type": "object"
+    },
+    "CapacityReach": {
+      "description": "Whether a harness reaches the endpoint of a model's road (version 25, [`crate::CAPACITY`]).",
+      "oneOf": [
+        {
+          "const": "reached",
+          "description": "The endpoint gave an HTTP answer within the bound. Its status is not read.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The endpoint gave no HTTP answer. `why` says which failure, in one line that names only\nthe scheme, host and port of the endpoint: `connection refused at http://127.0.0.1:8317`.",
+          "properties": {
+            "unreached": {
+              "additionalProperties": false,
+              "properties": {
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "why"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unreached"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Channel": {
       "description": "How `hosts/channel` reaches a host.",
@@ -7906,6 +7946,9 @@
     },
     {
       "$ref": "#/$defs/CapacityModel"
+    },
+    {
+      "$ref": "#/$defs/CapacityReach"
     },
     {
       "$ref": "#/$defs/Channel"

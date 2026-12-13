@@ -617,7 +617,7 @@ mod tests {
         fn capacity() -> wire::capacity::Capacity {
             use wire::capacity::{
                 Account, AccountKind, Bucket, BucketModels, BucketState, Capacity, Identity, Model,
-                SignedIn, Window,
+                Reach, SignedIn, Window,
             };
             Capacity {
                 models: vec![Model {
@@ -629,6 +629,9 @@ mod tests {
                     runs: Vec::new(),
                     cost: None,
                     access: Some(wire::harness::Access::Maker),
+                    reach: Some(Reach::Unreached {
+                        why: "connection refused at http://127.0.0.1:8317".into(),
+                    }),
                 }],
                 identities: vec![
                     Identity {
@@ -1157,7 +1160,9 @@ mod tests {
                     json!({
                         "models": [{"model": "pro", "label": "Gemini 3 Pro", "vendor": "google",
                                     "vendor_model": "gemini-3-pro", "levels": ["high"],
-                                    "access": "maker"}],
+                                    "access": "maker",
+                                    "reach": {"unreached": {
+                                        "why": "connection refused at http://127.0.0.1:8317"}}}],
                         "identities": [
                             {
                                 "vendor": "google",

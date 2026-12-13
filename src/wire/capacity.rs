@@ -56,6 +56,23 @@ pub struct Model {
     /// ([`crate::MODEL_ACCESS`]). Absent: the driver cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<super::harness::Access>,
+    /// Whether the harness reaches the endpoint that its own configuration names for this
+    /// model, as the driver found it for this answer. Absent: the driver cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Reach>,
+}
+
+/// Whether a harness reaches the endpoint of a model's road (version 25, [`crate::CAPACITY`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "CapacityReach"))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Reach {
+    /// The endpoint gave an HTTP answer within the bound. Its status is not read.
+    Reached,
+    /// The endpoint gave no HTTP answer. `why` says which failure, in one line that names only
+    /// the scheme, host and port of the endpoint: `connection refused at http://127.0.0.1:8317`.
+    Unreached { why: String },
 }
 
 /// One account of a harness at one vendor.

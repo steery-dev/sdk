@@ -1012,9 +1012,10 @@ changes, and at least every 5 minutes. It reports every installed harness of eac
 answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
 
 - A **Model** is `{model, label?, vendor?, vendor_model?, levels: [string], runs?: [string],
-  cost?, access?}`. The default model of the harness comes first. `model` is as the harness spells it,
-  which `start` and `pick` take. `label` is its name as a person reads it, as `models` gave it
-  (`Opus to plan, Sonnet to work`); absent, a person reads `model`. `vendor` serves it, a
+  cost?, access?, reach?}`. The default model of the harness comes first. `model` is as the
+  harness spells it, which `start` and `pick` take. `label` is its name as a person reads it,
+  as `models` gave it (`Opus to plan, Sonnet to work`); absent, a person reads `model`.
+  `vendor` serves it, a
   lowercase token (`[a-z0-9-]+`:
   `anthropic`). `vendor_model` is the vendor's own id (`claude-opus-4-5`): the one id of the
   model on every witness, bucket and run. Each is absent where the driver cannot name it (an
@@ -1024,6 +1025,20 @@ answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
   words. `runs` names, by `vendor_model`, the models that an alias runs. Absent: it runs
   itself. `cost` is US dollars for each million input tokens. `access` is whose road the
   harness reaches the model by, as `models` says it (24); absent where the driver cannot tell.
+  - `reach` is whether the harness reaches the endpoint of the model: `"reached"`, or
+    `{"unreached": {"why": line}}`. The endpoint is the one that the harness's own
+    configuration names for the model (`ANTHROPIC_BASE_URL`, a provider's `baseUrl`, Codex's
+    `base_url`). Else it is the fixed default endpoint of the harness, where the driver knows
+    it.
+  - Any HTTP answer is `reached`, whatever its status: a vendor's 5xx never holds a cell.
+  - A refused connect, a name that does not resolve, a failed TLS handshake, or no answer
+    within 2 seconds is `unreached`. `why` names which, in one line, with only the endpoint's
+    scheme, host and port: `connection refused at http://127.0.0.1:8317`. It never names a
+    path or a query, because some base URLs carry a token.
+  - Absent: the driver knows no endpoint for the model, or cannot run the probe (no `curl`).
+  - The runtime holds the model's cell with `why` until an answer says `reached`. A proxy that
+    starts to listen changes no watched file. So its cell can stay held until the next
+    `capacity`, at most 5 minutes.
 - An **Identity** is `{vendor, account, signed_in, signed_in_at?, buckets: [Bucket]}`: one
   account of the harness at one vendor.
   - `account` is `{hash, kind}`, or `null` where the harness names no account: then it is
@@ -1051,8 +1066,11 @@ answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
   - `retry_at` is when it takes work again, where the vendor refused for it.
 
 A driver takes these facts only from the command of its harness or from what the harness
-already showed. It reads no credential. A bucket that the driver cannot map makes it refuse
-`capacity` with an Outcome (§8). It never answers an empty `models` for it.
+already showed. It reads no credential. `reach` is the one fact that the driver measures
+itself. For each distinct endpoint (scheme, host and port), it sends one bare `HEAD /`, with
+no credential and no header of the person's. It runs `curl -q`, so it reads no `~/.curlrc`.
+It probes all endpoints at once, each within 2 seconds. A bucket that the driver cannot map
+makes it refuse `capacity` with an Outcome (§8). It never answers an empty `models` for it.
 
 A conversation's model is the model that a turn continues it on. A helper that the harness
 runs beside the conversation (a sub-agent, a model that sketches for it) runs on a model that
@@ -2044,7 +2062,7 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
     (`turn/read`'s `outcome`, `ended`'s `outcome`), with one vocabulary of words.
   - `capacity` (§4.2) in place of `models` and `quota`, with `account` and
     `vendor_model` on `ended`, a Sample and a LiveState. A capacity Model keeps 24's
-    `access`.
+    `access`, and says `reach`: whether the harness reaches the model's endpoint.
   - A harness's `methods` and `preset` (§3.1), and the runtime's `methods` (§3): the sides
     agree on each method's version, and the runtime sends only declared methods.
   - `start`'s `session_key` and `turn/read`'s `stage` (§4.2).

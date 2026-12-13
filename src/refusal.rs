@@ -406,9 +406,9 @@ impl Evidence {
     }
 }
 
-/// The one typed result of a failed act (PROTOCOL.md §8): the word, whose matter it is, whether
-/// the words went in, and what it rests on. A refusal of protocol 25 is one, and so is the end
-/// of a turn that failed. An outcome whose word the reader does not know reads at layer
+/// The one typed result of a failed act (PROTOCOL.md §8). It says the word, whose matter it is,
+/// whether the words went in, and what it rests on. A refusal of protocol 25 is one, and so is
+/// the end of a turn that failed. An outcome whose word the reader does not know reads at layer
 /// `unknown`, whatever layer it says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

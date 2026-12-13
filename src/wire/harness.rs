@@ -1428,13 +1428,13 @@ pub enum Access {
     /// for Claude, OpenAI's for GPT, Google's for Gemini. Google Vertex AI and Antigravity
     /// are Google's own services, so they are this for a model that Google made.
     Maker,
-    /// An endpoint that the person named themselves in the harness's own configuration,
-    /// which is no service of another company: their own gateway, a local proxy.
+    /// An endpoint that the person named themselves in the harness's own configuration: their
+    /// own gateway, or a local proxy. It is no service of another company.
     Configured,
-    /// A service of another company that resells or routes the model: GitHub Copilot,
-    /// Cursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or
-    /// Antigravity for a model that Google did not make. Such a service at an address that
-    /// the person configured is still this.
+    /// A service of another company that resells or routes the model. Examples are GitHub
+    /// Copilot, Cursor, OpenRouter, Amazon Bedrock and Microsoft Azure. Google Vertex AI and
+    /// Antigravity are this for a model that Google did not make. Such a service at an
+    /// address that the person configured is still this.
     ThirdParty,
 }
 

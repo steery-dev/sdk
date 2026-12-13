@@ -25,12 +25,12 @@
         },
         {
           "const": "configured",
-          "description": "An endpoint that the person named themselves in the harness's own configuration,\nwhich is no service of another company: their own gateway, a local proxy.",
+          "description": "An endpoint that the person named themselves in the harness's own configuration: their\nown gateway, or a local proxy. It is no service of another company.",
           "type": "string"
         },
         {
           "const": "third_party",
-          "description": "A service of another company that resells or routes the model: GitHub Copilot,\nCursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or\nAntigravity for a model that Google did not make. Such a service at an address that\nthe person configured is still this.",
+          "description": "A service of another company that resells or routes the model. Examples are GitHub\nCopilot, Cursor, OpenRouter, Amazon Bedrock and Microsoft Azure. Google Vertex AI and\nAntigravity are this for a model that Google did not make. Such a service at an\naddress that the person configured is still this.",
           "type": "string"
         }
       ]
@@ -364,7 +364,7 @@
     },
     "Bucket": {
       "additionalProperties": false,
-      "description": "One allowance of an account, as the vendor counts it. A bucket that says `ok`, `low` or\n`exhausted` rests on at least one counted window or on the vendor's own word\n(`vendor_said`); one that rests on neither does not decode.",
+      "description": "One allowance of an account, as the vendor counts it. A bucket that says `ok`, `low` or\n`exhausted` rests on a counted window or on the vendor's own word (`vendor_said`). A bucket\nthat rests on neither does not decode.",
       "properties": {
         "bucket": {
           "description": "The vendor's id of the allowance, with the vendor first: `anthropic:weekly-opus`.",
@@ -4875,7 +4875,7 @@
     },
     "Outcome": {
       "additionalProperties": false,
-      "description": "The one typed result of a failed act (PROTOCOL.md §8): the word, whose matter it is, whether\nthe words went in, and what it rests on. A refusal of protocol 25 is one, and so is the end\nof a turn that failed. An outcome whose word the reader does not know reads at layer\n`unknown`, whatever layer it says.",
+      "description": "The one typed result of a failed act (PROTOCOL.md §8). It says the word, whose matter it is,\nwhether the words went in, and what it rests on. A refusal of protocol 25 is one, and so is\nthe end of a turn that failed. An outcome whose word the reader does not know reads at layer\n`unknown`, whatever layer it says.",
       "properties": {
         "evidence": {
           "$ref": "#/$defs/Evidence"

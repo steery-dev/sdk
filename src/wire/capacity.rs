@@ -184,8 +184,8 @@ pub enum SignedIn {
 }
 
 /// One allowance of an account, as the vendor counts it. A bucket that says `ok`, `low` or
-/// `exhausted` rests on at least one counted window or on the vendor's own word
-/// (`vendor_said`); one that rests on neither does not decode.
+/// `exhausted` rests on a counted window or on the vendor's own word (`vendor_said`). A bucket
+/// that rests on neither does not decode.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

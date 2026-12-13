@@ -104,7 +104,6 @@
       "description": "What the runtime asks of a copy, by `op`.",
       "oneOf": [
         {
-          "additionalProperties": false,
           "description": "Words into the conversation. The copy answers with [`DoorSaid`] when the harness holds\nthe words. When the runtime asks again under the same `id` while the harness holds\nthem, the copy answers when the harness took them.",
           "properties": {
             "id": {
@@ -139,7 +138,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "A model and thinking. The copy answers with [`super::harness::Picked`].",
           "properties": {
             "id": {
@@ -163,7 +161,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "Stop the turn that runs now. The copy answers with [`DoorStopped`]. Without `say`, this\nis the person's pause.",
           "properties": {
             "id": {
@@ -184,7 +181,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "Force the words of `say` in now. The harness holds these words and did not take them yet.\n\n1. The copy aborts the turn that runs now. It does not park the conversation.\n2. The harness takes the words as its next input.\n3. The copy gives again, once, the words that the harness let go with the abort.\n\nThe copy answers with [`DoorStopped`].",
           "properties": {
             "id": {
@@ -206,7 +202,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "Forget everything before a cut, and keep `summary` in its place. The copy answers with\n[`DoorCompacted`].",
           "properties": {
             "before": {
@@ -745,7 +740,6 @@
       ]
     },
     "DoorCompacted": {
-      "additionalProperties": false,
       "description": "What a door's compact did.",
       "properties": {
         "forgot": {
@@ -768,7 +762,6 @@
       "type": "object"
     },
     "DoorEntries": {
-      "additionalProperties": false,
       "description": "Where a copy that the runtime welcomed starts its `entries` frames.",
       "properties": {
         "after": {
@@ -804,7 +797,6 @@
       ]
     },
     "DoorSaid": {
-      "additionalProperties": false,
       "description": "What the say of a door did. `queued_at` is when the harness held the words. `taken_at` is\nwhen the harness took them into its turn. Both are milliseconds since 1970 on the harness's\nclock. `queued_at` without `taken_at`: the harness holds the words and did not take them\nyet. Neither: the harness took the words, and the answer gives no time.",
       "properties": {
         "queued_at": {
@@ -836,7 +828,6 @@
       ]
     },
     "DoorStopped": {
-      "additionalProperties": false,
       "description": "What a door's stop did.",
       "properties": {
         "running": {
@@ -3348,7 +3339,6 @@
       "type": "object"
     },
     "Live": {
-      "additionalProperties": false,
       "description": "One assistant message while the agent writes it, as the harness has it now.",
       "properties": {
         "at": {
@@ -3473,7 +3463,6 @@
       ]
     },
     "LiveEnd": {
-      "additionalProperties": false,
       "description": "How a live message ended.",
       "properties": {
         "stop": {
@@ -3536,7 +3525,6 @@
       "type": "object"
     },
     "LivePart": {
-      "additionalProperties": false,
       "description": "The text of one voice in a live message, from `from` to the end. The whole text of the\nvoice is its non-blank blocks, joined with `\"\\n\"` as the fold joins them.",
       "properties": {
         "from": {
@@ -4589,10 +4577,9 @@
       "type": "object"
     },
     "PluginFrame": {
-      "description": "A frame the plugin sends.",
+      "description": "A frame the plugin sends. Unknown fields are ignored so additive fields stay forward-compatible.",
       "oneOf": [
         {
-          "additionalProperties": false,
           "description": "The first frame. The plugin sends it within 5 s.",
           "properties": {
             "cwd": {
@@ -4653,7 +4640,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "The whole state, when it changes.",
           "properties": {
             "state": {
@@ -4671,7 +4657,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "A moment of a hook with `via: door`: the harness's own payload. The runtime reads it\nwith `hook/read`, as it reads the document of a command hook. The runtime reads each\nmoment `id` once.",
           "properties": {
             "document": {
@@ -4698,7 +4683,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "A turn that the copy itself ran ended.",
           "properties": {
             "asked": {
@@ -4741,7 +4725,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "The answer to an ask: `ok` with the answer of the op, or `refused` with the line of the\nharness.",
           "properties": {
             "error": {
@@ -4766,7 +4749,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "The records of the harness after `after`, in the order that the harness appended them.\nThe plugin sends them only on a connection that the runtime welcomed with `entries`.",
           "properties": {
             "after": {
@@ -4791,7 +4773,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "The copy cannot continue from `welcome.entries.after`: this connection carries no\nentries.",
           "properties": {
             "t": {
@@ -4809,54 +4790,16 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
+          "$ref": "#/$defs/Live",
           "description": "The message of the agent while the agent writes it. The plugin sends it only on a\nconnection that the runtime welcomed with `live`.",
           "properties": {
-            "at": {
-              "description": "The time of the newest piece, in milliseconds since 1970 on the harness's clock.",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "end": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/LiveEnd"
-                }
-              ],
-              "description": "The message ended: every part of it came before this frame or in it."
-            },
-            "first_at": {
-              "description": "The time of the first piece of this message, on the same clock.",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "forming": {
-              "description": "The tool that a call names while the agent forms the call, before the agent sends its\ninput.",
-              "type": "string"
-            },
-            "message": {
-              "description": "The harness's key for the message. It stays the same from the first frame to the last.\nIt is the identity of the reply, as `words.message` names it in the record.",
-              "type": "string"
-            },
-            "parts": {
-              "description": "What changed, per voice.",
-              "items": {
-                "$ref": "#/$defs/LivePart"
-              },
-              "type": "array"
-            },
             "t": {
               "const": "live",
               "type": "string"
             }
           },
           "required": [
-            "t",
-            "message",
-            "at",
-            "first_at"
+            "t"
           ],
           "type": "object"
         }
@@ -5738,10 +5681,9 @@
       "type": "object"
     },
     "RuntimeFrame": {
-      "description": "A frame the runtime sends.",
+      "description": "A frame the runtime sends. Unknown fields are ignored so additive fields stay forward-compatible.",
       "oneOf": [
         {
-          "additionalProperties": false,
           "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`\n(OSC 7501 records) on `state` frames after welcome.",
           "properties": {
             "door": {
@@ -5774,7 +5716,6 @@
           "type": "object"
         },
         {
-          "additionalProperties": false,
           "description": "The answer to a moment or a settle.",
           "properties": {
             "id": {
@@ -5796,140 +5737,8 @@
           "type": "object"
         },
         {
+          "$ref": "#/$defs/Ask",
           "description": "Something the runtime asks of the copy.",
-          "oneOf": [
-            {
-              "description": "Words into the conversation. The copy answers with [`DoorSaid`] when the harness holds\nthe words. When the runtime asks again under the same `id` while the harness holds\nthem, the copy answers when the harness took them.",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "idle": {
-                  "description": "Only when the conversation is idle. Else the copy refuses with `harness-busy` and\ngives nothing to the harness.",
-                  "type": "boolean"
-                },
-                "mode": {
-                  "$ref": "#/$defs/DoorSayMode"
-                },
-                "op": {
-                  "const": "say",
-                  "type": "string"
-                },
-                "throw": {
-                  "description": "The words of one throw go in only once.",
-                  "type": "string"
-                },
-                "words": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "op",
-                "id",
-                "words",
-                "mode",
-                "idle"
-              ],
-              "type": "object"
-            },
-            {
-              "description": "A model and thinking. The copy answers with [`super::harness::Picked`].",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "model": {
-                  "type": "string"
-                },
-                "op": {
-                  "const": "pick",
-                  "type": "string"
-                },
-                "thinking": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "op",
-                "id"
-              ],
-              "type": "object"
-            },
-            {
-              "description": "Stop the turn that runs now. The copy answers with [`DoorStopped`]. Without `say`, this\nis the person's pause.",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "op": {
-                  "const": "stop",
-                  "type": "string"
-                },
-                "say": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "op",
-                "id"
-              ],
-              "type": "object"
-            },
-            {
-              "description": "Force the words of `say` in now. The harness holds these words and did not take them yet.\n\n1. The copy aborts the turn that runs now. It does not park the conversation.\n2. The harness takes the words as its next input.\n3. The copy gives again, once, the words that the harness let go with the abort.\n\nThe copy answers with [`DoorStopped`].",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "op": {
-                  "const": "force",
-                  "type": "string"
-                },
-                "say": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "op",
-                "id",
-                "say"
-              ],
-              "type": "object"
-            },
-            {
-              "description": "Forget everything before a cut, and keep `summary` in its place. The copy answers with\n[`DoorCompacted`].",
-              "properties": {
-                "before": {
-                  "format": "uint64",
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "id": {
-                  "type": "string"
-                },
-                "least": {
-                  "format": "uint64",
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "op": {
-                  "const": "compact",
-                  "type": "string"
-                },
-                "summary": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "op",
-                "id",
-                "before",
-                "summary",
-                "least"
-              ],
-              "type": "object"
-            }
-          ],
           "properties": {
             "t": {
               "const": "ask",
@@ -6554,7 +6363,6 @@
       ]
     },
     "Spoken": {
-      "additionalProperties": false,
       "description": "The runtime's answer to a moment or a settle.",
       "properties": {
         "quiet": {

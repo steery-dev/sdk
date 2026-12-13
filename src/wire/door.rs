@@ -37,10 +37,10 @@ pub mod close {
     pub const REPLACED: u16 = 4410;
 }
 
-/// A frame the plugin sends.
+/// A frame the plugin sends. Unknown fields are ignored so additive fields stay forward-compatible.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "t", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "t", rename_all = "snake_case")]
 pub enum PluginFrame {
     /// The first frame. The plugin sends it within 5 s.
     Hello {
@@ -124,7 +124,6 @@ pub enum PluginFrame {
 /// One assistant message while the agent writes it, as the harness has it now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct Live {
     /// The harness's key for the message. It stays the same from the first frame to the last.
     /// It is the identity of the reply, as `words.message` names it in the record.
@@ -149,7 +148,6 @@ pub struct Live {
 /// voice is its non-blank blocks, joined with `"\n"` as the fold joins them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct LivePart {
     /// `agent` or `thought`.
     pub voice: Voice,
@@ -162,7 +160,6 @@ pub struct LivePart {
 /// How a live message ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct LiveEnd {
     pub stop: LiveStop,
 }
@@ -206,10 +203,10 @@ impl DoorMode {
     }
 }
 
-/// A frame the runtime sends.
+/// A frame the runtime sends. Unknown fields are ignored so additive fields stay forward-compatible.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "t", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "t", rename_all = "snake_case")]
 pub enum RuntimeFrame {
     /// The runtime accepted the hello. `entries`: this runtime takes the records of the
     /// harness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`
@@ -232,7 +229,6 @@ pub enum RuntimeFrame {
 /// Where a copy that the runtime welcomed starts its `entries` frames.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct DoorEntries {
     /// The id of the last record that the runtime holds. Absent: start from the first record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -242,7 +238,6 @@ pub struct DoorEntries {
 /// The runtime's answer to a moment or a settle.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct Spoken {
     /// A paragraph for the agent. After a settle, the plugin uses it to make the agent continue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,7 +251,7 @@ pub struct Spoken {
 /// What the runtime asks of a copy, by `op`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "op", rename_all = "snake_case")]
 pub enum Ask {
     /// Words into the conversation. The copy answers with [`DoorSaid`] when the harness holds
     /// the words. When the runtime asks again under the same `id` while the harness holds
@@ -317,7 +312,6 @@ pub enum DoorSayMode {
 /// yet. Neither: the harness took the words, and the answer gives no time.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct DoorSaid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued_at: Option<u64>,
@@ -328,7 +322,6 @@ pub struct DoorSaid {
 /// What a door's stop did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct DoorStopped {
     /// The copy stopped a turn.
     pub stopped: bool,
@@ -340,7 +333,6 @@ pub struct DoorStopped {
 /// What a door's compact did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
 pub struct DoorCompacted {
     /// Milliseconds since 1970: when the context starts after the ask.
     pub from: u64,
@@ -356,4 +348,53 @@ pub mod refusal {
     /// The runtime asked a say again: the harness dropped its words unseen. No part of them
     /// went in.
     pub const NOT_TAKEN: &str = "not-taken";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_welcome_ignores_unknown_additive_fields() {
+        let raw = r#"{"t":"welcome","door":1,"live":true,"program_status":true,"future_flag":true,"future_obj":{"k":1}}"#;
+        let frame: RuntimeFrame = serde_json::from_str(raw).expect("parse welcome");
+        assert_eq!(
+            frame,
+            RuntimeFrame::Welcome {
+                door: DOOR,
+                entries: None,
+                live: true,
+                program_status: true,
+            }
+        );
+    }
+
+    #[test]
+    fn runtime_welcome_omits_false_program_status_and_defaults_missing() {
+        let welcome = RuntimeFrame::Welcome {
+            door: DOOR,
+            entries: None,
+            live: false,
+            program_status: false,
+        };
+        let encoded = serde_json::to_string(&welcome).expect("encode welcome");
+        assert!(!encoded.contains("program_status"), "encoded: {encoded}");
+        let parsed: RuntimeFrame = serde_json::from_str(&encoded).expect("parse welcome");
+        assert_eq!(parsed, welcome);
+    }
+
+    #[test]
+    fn plugin_hello_ignores_unknown_additive_fields() {
+        let raw = r#"{"t":"hello","door":1,"harness":"pi","pid":42,"session_id":"s1","mode":"rpc","future_cap":true}"#;
+        let frame: PluginFrame = serde_json::from_str(raw).expect("parse hello");
+        assert!(matches!(
+            frame,
+            PluginFrame::Hello {
+                door: DOOR,
+                pid: 42,
+                mode: DoorMode::Rpc,
+                ..
+            }
+        ));
+    }
 }

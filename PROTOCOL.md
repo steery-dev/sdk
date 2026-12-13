@@ -1032,9 +1032,10 @@ answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
     it.
   - Any HTTP answer is `reached`, whatever its status: a vendor's 5xx never holds a cell.
   - A refused connect, a name that does not resolve, a failed TLS handshake, or no answer
-    within 2 seconds is `unreached`. `why` names which, in one line, with only the endpoint's
-    scheme, host and port: `connection refused at http://127.0.0.1:8317`. It never names a
-    path or a query, because some base URLs carry a token.
+    within 2 seconds is `unreached`. `why` is one line for a person, at most 600 characters.
+    It names which, with only the endpoint's scheme, host and port:
+    `connection refused at http://127.0.0.1:8317`. It never names a path or a query, because
+    some base URLs carry a token.
   - Absent: the driver knows no endpoint for the model, or cannot run the probe (no `curl`).
   - The runtime holds the model's cell with `why` until an answer says `reached`. A proxy that
     starts to listen changes no watched file. So its cell can stay held until the next

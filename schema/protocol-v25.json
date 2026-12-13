@@ -692,6 +692,8 @@
               "additionalProperties": false,
               "properties": {
                 "why": {
+                  "description": "At most [`crate::refusal::Evidence::LINE_MAX`] characters. A longer line does not\ndecode.",
+                  "maxLength": 600,
                   "type": "string"
                 }
               },

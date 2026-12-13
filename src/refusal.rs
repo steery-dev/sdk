@@ -378,15 +378,23 @@ pub struct Evidence {
 }
 
 /// Reads a line of at most [`Evidence::LINE_MAX`] characters.
-fn line<'de, D: serde::Deserializer<'de>>(given: D) -> Result<String, D::Error> {
+pub(crate) fn line<'de, D: serde::Deserializer<'de>>(given: D) -> Result<String, D::Error> {
     let line = String::deserialize(given)?;
     if line.chars().nth(Evidence::LINE_MAX).is_some() {
         return Err(serde::de::Error::custom(format!(
-            "an evidence line is at most {} characters",
+            "a line is at most {} characters",
             Evidence::LINE_MAX
         )));
     }
     Ok(line)
+}
+
+/// `line`, cut to [`Evidence::LINE_MAX`] characters.
+pub(crate) fn cut(mut line: String) -> String {
+    if let Some((cut, _)) = line.char_indices().nth(Evidence::LINE_MAX) {
+        line.truncate(cut);
+    }
+    line
 }
 
 impl Evidence {
@@ -395,12 +403,8 @@ impl Evidence {
 
     /// Evidence of `line` alone, cut to [`Evidence::LINE_MAX`] characters.
     pub fn new(line: impl Into<String>) -> Self {
-        let mut line = line.into();
-        if let Some((cut, _)) = line.char_indices().nth(Self::LINE_MAX) {
-            line.truncate(cut);
-        }
         Self {
-            line,
+            line: cut(line.into()),
             ..Self::default()
         }
     }

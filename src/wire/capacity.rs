@@ -72,7 +72,22 @@ pub enum Reach {
     Reached,
     /// The endpoint gave no HTTP answer. `why` says which failure, in one line that names only
     /// the scheme, host and port of the endpoint: `connection refused at http://127.0.0.1:8317`.
-    Unreached { why: String },
+    Unreached {
+        /// At most [`crate::refusal::Evidence::LINE_MAX`] characters. A longer line does not
+        /// decode.
+        #[serde(deserialize_with = "crate::refusal::line")]
+        #[cfg_attr(feature = "schema", schemars(length(max = 600)))]
+        why: String,
+    },
+}
+
+impl Reach {
+    /// `unreached`, with `why` cut to [`crate::refusal::Evidence::LINE_MAX`] characters.
+    pub fn unreached(why: impl Into<String>) -> Self {
+        Self::Unreached {
+            why: crate::refusal::cut(why.into()),
+        }
+    }
 }
 
 /// One account of a harness at one vendor.

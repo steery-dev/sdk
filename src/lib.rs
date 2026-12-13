@@ -37,22 +37,17 @@ use tokio::sync::mpsc;
 
 /// Each protocol version that this crate speaks, oldest first (PROTOCOL.md §10):
 ///
-/// - 23 is the oldest version still offered. A program that picked it says the words of 23
-///   ([`refusal::ONLY_23`]) and is asked `models` and `quota`.
-/// - 24 is 23 with whose road a harness reaches a model by (a model's `access`). Nothing else
-///   changed: a program that picked it also says the words of 23 and is asked `models` and
-///   `quota`.
-/// - 25 is 24 with OSC 7501 program status records (`LiveState.statuses`,
-///   `Welcome.program_status`, and [`osc7501`]). Nothing else changed: a program that picked
-///   it also says the words of 23 and is asked `models` and `quota`.
+/// - 25 is the floor (protocols 3–24 are retired): OSC 7501 program status records
+///   (`LiveState.statuses`, `Welcome.program_status`, and [`osc7501`]), with the words of 23
+///   ([`refusal::ONLY_23`]) and `models` / `quota`.
 /// - 26 is 25 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
 ///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
 ///   `start`'s `session_key`.
 ///
 /// A program answers with the newest of these that the runtime offers. Each constant below
-/// names the version that added what it gates. The versions before 23 are no longer offered:
+/// names the version that added what it gates. The versions before 25 are no longer offered:
 /// their constants say only when a shape came.
-pub const PROTOCOLS: &[u32] = &[23, 24, 25, 26];
+pub const PROTOCOLS: &[u32] = &[25, 26];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.

@@ -877,7 +877,10 @@ mod tests {
 
         let new = start().await;
         assert_eq!(new.protocol(), None);
-        let initialized = new.initialize(&offer(vec![23, 24, 25, 26])).await.unwrap();
+        let initialized = new
+            .initialize(&offer(crate::PROTOCOLS.to_vec()))
+            .await
+            .unwrap();
         assert_eq!(initialized.protocol, 26);
         assert_eq!(new.protocol(), Some(26));
         let skill = |initialized: &wire::Initialized| {
@@ -1004,8 +1007,8 @@ mod tests {
         lists.shutdown().await.unwrap();
 
         let old = start().await;
-        let initialized = old.initialize(&offer(vec![23])).await.unwrap();
-        assert_eq!(initialized.protocol, 23);
+        let initialized = old.initialize(&offer(vec![25])).await.unwrap();
+        assert_eq!(initialized.protocol, 25);
         assert!(initialized.harness.as_ref().unwrap().methods.is_empty());
         let asked = old.ask::<method::Capacity>(&wire::Empty {}).await;
         assert!(matches!(asked, Err(CallError::Unknown)), "{asked:?}");
@@ -1015,7 +1018,7 @@ mod tests {
         old.shutdown().await.unwrap();
 
         let none = start().await;
-        let refused = none.initialize(&offer(vec![22])).await;
+        let refused = none.initialize(&offer(vec![3, 24])).await;
         let Err(CallError::NoCommonProtocol(speaks)) = refused else {
             panic!("{refused:?}");
         };
@@ -1057,12 +1060,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let every = crate::result(Lister::models()).unwrap();
         // Offered 26 alone, the runtime declares its methods too; 25 is OSC 7501, still `models`.
-        for (offered, picked) in [
-            (vec![26], 26),
-            (vec![25], 25),
-            (vec![24], 24),
-            (vec![23], 23),
-        ] {
+        // Older offers below the floor (3-24) are rejected.
+        assert_eq!(crate::pick(crate::PROTOCOLS, &[3, 21, 22, 23, 24]), None);
+        for (offered, picked) in [(vec![26], 26), (vec![25], 25)] {
             let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();

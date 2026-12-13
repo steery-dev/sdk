@@ -1037,9 +1037,10 @@ answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
     `connection refused at http://127.0.0.1:8317`. It never names a path or a query, because
     some base URLs carry a token.
   - Absent: the driver knows no endpoint for the model, or cannot run the probe (no `curl`).
-  - The runtime holds the model's cell with `why` until an answer says `reached`. A proxy that
-    starts to listen changes no watched file. So its cell can stay held until the next
-    `capacity`, at most 5 minutes.
+  - The runtime holds the model's cell with `why` while the newest answer says `unreached`. An
+    answer that says `reached`, or no `reach`, lifts that hold. A proxy that starts to listen
+    changes no watched file. So its cell can stay held until the next `capacity`, at most 5
+    minutes.
 - An **Identity** is `{vendor, account, signed_in, signed_in_at?, buckets: [Bucket]}`: one
   account of the harness at one vendor.
   - `account` is `{hash, kind}`, or `null` where the harness names no account: then it is

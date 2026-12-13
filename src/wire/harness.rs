@@ -1728,6 +1728,10 @@ pub struct TurnLine {
         skip_serializing_if = "Option::is_none"
     )]
     pub outcome: Option<Outcome>,
+    /// The harness waits to try a failed request again: the try that failed, as the harness
+    /// gave it (version 25, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<LiveRetry>,
     /// The events of the named conversation that this line gives. Each has the id that
     /// `sessions/read` gives the same fact.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

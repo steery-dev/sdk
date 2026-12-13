@@ -1148,6 +1148,9 @@ restart. Thus a driver can keep state across lines.
   turn starts.
 - `outcome` (version 25) is the Outcome (§8) that this line says, typed once by the driver.
   It takes the place of `refused`.
+- `retry` (version 25) is `{attempt, of?, error?}`, where this line says that the harness
+  waits to try a failed request again: the try that failed, as a LiveState's `retry` says it
+  (§4.3).
 - `ended`'s `outcome` (version 25) is why the turn failed or was interrupted. The end state
   of the harness decides it; no timer of the driver does. `ended`'s `account` and
   `vendor_model` (version 25) are what the turn ran on, where the harness names them.
@@ -2070,7 +2073,7 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
     `access`, and says `reach`: whether the harness reaches the model's endpoint.
   - A harness's `methods` and `preset` (§3.1), and the runtime's `methods` (§3): the sides
     agree on each method's version, and the runtime sends only declared methods.
-  - `start`'s `session_key` and `turn/read`'s `stage` (§4.2).
+  - `start`'s `session_key`, and `turn/read`'s `stage` and `retry` (§4.2).
   - One answer to an `initialize` that offers no version that the program speaks:
     `-32602` with `data: {"protocols"}` (§3). A program on `steery-sdk` 25 gives it to a
     runtime of any version.

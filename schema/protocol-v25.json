@@ -7667,6 +7667,14 @@
           "description": "The refusal word that a line of standard error means (protocols 23 and 24 only: 25\nsays `outcome`).",
           "type": "string"
         },
+        "retry": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/LiveRetry"
+            }
+          ],
+          "description": "The harness waits to try a failed request again: the try that failed, as the harness\ngave it (version 25, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same."
+        },
         "stage": {
           "allOf": [
             {

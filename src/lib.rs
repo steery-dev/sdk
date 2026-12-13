@@ -154,8 +154,8 @@ pub const OUTCOMES: u32 = 25;
 pub const CAPACITY: u32 = 25;
 
 /// The first version in which a driver declares its methods and `preset` (PROTOCOL.md §3.1),
-/// `start` carries `session_key`, and `turn/read` says a `stage` (§4.2). The runtime sends a
-/// driver that picked it only the methods that it declares.
+/// `start` carries `session_key`, and `turn/read` says a `stage` or a `retry` (§4.2). The
+/// runtime sends a driver that picked it only the methods that it declares.
 pub const METHODS: u32 = 25;
 
 /// The version that a program answers `initialize` with: the newest version that it

@@ -719,9 +719,12 @@ mod tests {
 
         let new = start().await;
         assert_eq!(new.protocol(), None);
-        let initialized = new.initialize(&offer(vec![3, 4])).await.unwrap();
-        assert_eq!(initialized.protocol, 4);
-        assert_eq!(new.protocol(), Some(4));
+        let initialized = new
+            .initialize(&offer(crate::PROTOCOLS.to_vec()))
+            .await
+            .unwrap();
+        assert_eq!(initialized.protocol, 25);
+        assert_eq!(new.protocol(), Some(25));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness
@@ -846,17 +849,8 @@ mod tests {
         lists.shutdown().await.unwrap();
 
         let old = start().await;
-        let initialized = old.initialize(&offer(vec![3])).await.unwrap();
-        assert_eq!(initialized.protocol, 3);
-        let asked = old
-            .ask::<method::McpList>(&wire::harness::McpList { cwd: None })
-            .await;
-        assert!(matches!(asked, Err(CallError::Unknown)), "{asked:?}");
-        let whole = old
-            .ask::<method::SessionsList>(&wire::harness::List::default())
-            .await
-            .unwrap();
-        assert_eq!((whole.cursor, whole.after), (None, None));
+        let refused = old.initialize(&offer(vec![3, 24])).await;
+        assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
         old.shutdown().await.unwrap();
 
         let none = start().await;
@@ -891,15 +885,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("steery-sdk-quota-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let every = crate::result(Lister::models()).unwrap();
-        // Offered 22 or newer: the pick is the newest offered. Offered 21 and older: 21, or 3.
-        for (offered, picked) in [
-            (crate::PROTOCOLS.to_vec(), 25),
-            (vec![3, 21, 22, 23, 24], 24),
-            (vec![3, 21, 22, 23], 23),
-            (vec![3, 21, 22], 22),
-            (vec![3, 21], 21),
-            (vec![3], 3),
-        ] {
+        // Offered protocol 25: picks 25; older offers below the floor are rejected.
+        assert_eq!(crate::pick(&[3, 21, 22, 23, 24]), None);
+        for (offered, picked) in [(crate::PROTOCOLS.to_vec(), 25)] {
             let sent = picked >= crate::QUOTA;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();

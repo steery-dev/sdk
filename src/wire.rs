@@ -884,10 +884,20 @@ const VERSIONED: &[(&str, &str, u32, u32)] = &[
         crate::MODEL_ACCESS,
         u32::MAX,
     ),
-    (crate::method::START, "/session_key", crate::METHODS, u32::MAX),
+    (
+        crate::method::START,
+        "/session_key",
+        crate::METHODS,
+        u32::MAX,
+    ),
     (crate::method::TURN_READ, "/stage", crate::METHODS, u32::MAX),
     (crate::method::TURN_READ, "/retry", crate::METHODS, u32::MAX),
-    (crate::method::TURN_READ, "/outcome", crate::OUTCOMES, u32::MAX),
+    (
+        crate::method::TURN_READ,
+        "/outcome",
+        crate::OUTCOMES,
+        u32::MAX,
+    ),
     (
         crate::method::TURN_READ,
         "/ended/outcome",

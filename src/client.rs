@@ -630,7 +630,7 @@ mod tests {
                     cost: None,
                     access: Some(wire::harness::Access::Maker),
                     reach: Some(Reach::Unreached {
-                        why: "connection refused at http://127.0.0.1:8317".into(),
+                        why: "connection failed at http://127.0.0.1:8317".into(),
                     }),
                 }],
                 identities: vec![
@@ -1162,7 +1162,7 @@ mod tests {
                                     "vendor_model": "gemini-3-pro", "levels": ["high"],
                                     "access": "maker",
                                     "reach": {"unreached": {
-                                        "why": "connection refused at http://127.0.0.1:8317"}}}],
+                                        "why": "connection failed at http://127.0.0.1:8317"}}}],
                         "identities": [
                             {
                                 "vendor": "google",

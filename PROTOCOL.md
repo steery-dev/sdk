@@ -1031,12 +1031,14 @@ answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
     `base_url`). Else it is the fixed default endpoint of the harness, where the driver knows
     it.
   - Any HTTP answer is `reached`, whatever its status: a vendor's 5xx never holds a cell.
-  - A refused connect, a name that does not resolve, a failed TLS handshake, or no answer
-    within 2 seconds is `unreached`. `why` is one line for a person, at most 600 characters.
+  - A failed connect, a name that does not resolve, or no answer within 2 seconds is
+    `unreached`. `why` is one line for a person, at most 600 characters.
     It names which, with only the endpoint's scheme, host and port:
-    `connection refused at http://127.0.0.1:8317`. It never names a path or a query, because
+    `connection failed at http://127.0.0.1:8317`. It never names a path or a query, because
     some base URLs carry a token.
-  - Absent: the driver knows no endpoint for the model, or cannot run the probe (no `curl`).
+  - Absent: the driver knows no endpoint for the model, or cannot run the probe (no `curl`),
+    or the TLS handshake failed. The harness may trust a certificate that the probe does not
+    (`NODE_EXTRA_CA_CERTS`).
   - The runtime holds the model's cell with `why` while the newest answer says `unreached`. An
     answer that says `reached`, or no `reach`, lifts that hold. A proxy that starts to listen
     changes no watched file. So its cell can stay held until the next `capacity`, at most 5
@@ -1070,7 +1072,8 @@ answer, or `unknown` with why. A report older than 10 minutes reads `unknown`.
 A driver takes these facts only from the command of its harness or from what the harness
 already showed. It reads no credential. `reach` is the one fact that the driver measures
 itself. For each distinct endpoint (scheme, host and port), it sends one bare `HEAD /`, with
-no credential and no header of the person's. It runs `curl -q`, so it reads no `~/.curlrc`.
+no credential and no header of the person's. It runs `curl -q`, with the harness's proxy
+variables, so it reads no `~/.curlrc`.
 It probes all endpoints at once, each within 2 seconds. A bucket that the driver cannot map
 makes it refuse `capacity` with an Outcome (§8). It never answers an empty `models` for it.
 

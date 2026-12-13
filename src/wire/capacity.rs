@@ -71,7 +71,7 @@ pub enum Reach {
     /// The endpoint gave an HTTP answer within the bound. Its status is not read.
     Reached,
     /// The endpoint gave no HTTP answer. `why` says which failure, in one line that names only
-    /// the scheme, host and port of the endpoint: `connection refused at http://127.0.0.1:8317`.
+    /// the scheme, host and port of the endpoint: `connection failed at http://127.0.0.1:8317`.
     Unreached {
         /// At most [`crate::refusal::Evidence::LINE_MAX`] characters. A longer line does not
         /// decode.

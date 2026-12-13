@@ -74,7 +74,7 @@ pub struct Client {
     notifications: Mutex<Option<mpsc::UnboundedReceiver<Notification>>>,
     next: AtomicU64,
     /// The protocol version the program picked in `initialize`.
-    protocol: OnceLock<u32>,
+    protocol: Arc<OnceLock<u32>>,
     /// What the program is, after it answered `initialize`.
     kind: OnceLock<wire::Kind>,
     /// For a driver on [`crate::METHODS`] or newer, each method that both sides declare, at
@@ -115,14 +115,15 @@ impl Client {
         };
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (notify, notifications) = mpsc::unbounded_channel();
-        let reader = tokio::spawn(read(stdout, pending.clone(), notify));
+        let protocol = Arc::new(OnceLock::new());
+        let reader = tokio::spawn(read(stdout, pending.clone(), notify, protocol.clone()));
         Ok(Self {
             child: Mutex::new(child),
             stdin: tokio::sync::Mutex::new(Some(stdin)),
             pending,
             notifications: Mutex::new(Some(notifications)),
             next: AtomicU64::new(1),
-            protocol: OnceLock::new(),
+            protocol,
             kind: OnceLock::new(),
             methods: OnceLock::new(),
             reader,
@@ -353,6 +354,7 @@ async fn read(
     stdout: pipe::Receiver,
     pending: Pending,
     notify: mpsc::UnboundedSender<Notification>,
+    protocol: Arc<OnceLock<u32>>,
 ) {
     let mut stdout = BufReader::new(stdout);
     let mut line = Vec::new();
@@ -367,9 +369,15 @@ async fn read(
         if let Some(method) = message.get("method").and_then(Value::as_str) {
             // A program sends no requests in this version.
             if id.is_none() {
+                let params = message.get("params").cloned().unwrap_or(Value::Null);
+                if let Some(&picked) = protocol.get()
+                    && wire::check_said(picked, method, &params).is_err()
+                {
+                    continue;
+                }
                 let _ = notify.send(Notification {
                     method: method.to_owned(),
-                    params: message.get("params").cloned().unwrap_or(Value::Null),
+                    params,
                 });
             }
             continue;
@@ -415,9 +423,9 @@ fn answer(
     Err(match code {
         REFUSED_CODE => match error.get("data") {
             Some(data) if data.get("word").is_some() => match outcomes {
-                Some(false) => {
-                    CallError::Invalid("a refusal of protocol 23, 24 or 25 that is an outcome".into())
-                }
+                Some(false) => CallError::Invalid(
+                    "a refusal of protocol 23, 24 or 25 that is an outcome".into(),
+                ),
                 _ => match Outcome::deserialize(data) {
                     Ok(outcome) => CallError::Refused(Box::new(outcome.from_program(kind))),
                     Err(e) => CallError::Invalid(format!("a refusal that is no outcome: {e}")),
@@ -1048,8 +1056,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let every = crate::result(Lister::models()).unwrap();
-        // Offered 26 alone, the runtime declares its methods too.
-        for (offered, picked) in [(vec![26], 26), (vec![24], 24), (vec![23], 23)] {
+        // Offered 26 alone, the runtime declares its methods too; 25 is OSC 7501, still `models`.
+        for (offered, picked) in [
+            (vec![26], 26),
+            (vec![25], 25),
+            (vec![24], 24),
+            (vec![23], 23),
+        ] {
             let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
@@ -1074,7 +1087,7 @@ mod tests {
             let capacity = client.ask::<method::Capacity>(&wire::Empty {}).await;
             if !new {
                 let said = match picked {
-                    24 => json!({"models": [
+                    24 | 25 => json!({"models": [
                         {"provider": "anthropic", "model": "opusplan", "thinking": [],
                             "runs": ["opus", "sonnet"], "access": "maker"},
                         {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
@@ -1098,7 +1111,7 @@ mod tests {
                 assert_eq!(serde_json::to_value(models).unwrap(), said);
                 // What 24 says, said at 23: the client reads it as invalid.
                 let refused = match picked {
-                    24 => Ok(()),
+                    24 | 25 => Ok(()),
                     _ => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
                 };
                 assert_eq!(wire::check_said(picked, method::MODELS, &every), refused);

@@ -18,6 +18,7 @@
 pub mod client;
 mod frame;
 pub mod listing;
+pub mod osc7501;
 pub mod refusal;
 pub mod release;
 #[cfg(unix)]
@@ -41,6 +42,9 @@ use tokio::sync::mpsc;
 /// - 24 is 23 with whose road a harness reaches a model by (a model's `access`). Nothing else
 ///   changed: a program that picked it also says the words of 23 and is asked `models` and
 ///   `quota`.
+/// - 25 is 24 with OSC 7501 program status records (`LiveState.statuses`,
+///   `Welcome.program_status`, and [`osc7501`]). Nothing else changed: a program that picked
+///   it also says the words of 23 and is asked `models` and `quota`.
 /// - 26 is 25 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
 ///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
 ///   `start`'s `session_key`.
@@ -141,6 +145,11 @@ pub const MODEL_RUNS: u32 = 23;
 /// ([`serve`] drops it, and [`wire::check_said`] reads it as invalid), and the runtime knows
 /// nothing of the road.
 pub const MODEL_ACCESS: u32 = 24;
+
+/// The first version in which `LiveState` can carry OSC 7501 program status records
+/// (`LiveState.statuses`, PROTOCOL.md §4.3). A driver that picked an older version says none
+/// ([`Notifier::notify`] drops it, and [`wire::check_said`] reads it as invalid).
+pub const PROGRAM_STATUS: u32 = 25;
 
 /// The first version in which a refusal is an [`refusal::Outcome`] of the one vocabulary
 /// ([`refusal::ALL`]), valid on every method, and in which `turn/read` and `ended` can say an

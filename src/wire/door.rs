@@ -212,13 +212,16 @@ impl DoorMode {
 #[serde(tag = "t", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RuntimeFrame {
     /// The runtime accepted the hello. `entries`: this runtime takes the records of the
-    /// harness. `live`: it takes `live` frames.
+    /// harness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`
+    /// (OSC 7501 records) on `state` frames after welcome.
     Welcome {
         door: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entries: Option<DoorEntries>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         live: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        program_status: bool,
     },
     /// The answer to a moment or a settle.
     Answer { id: String, ok: Spoken },

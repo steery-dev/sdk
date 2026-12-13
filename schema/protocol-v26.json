@@ -362,6 +362,15 @@
       ],
       "type": "object"
     },
+    "BlockedKind": {
+      "description": "What a `blocked` record waits on (`kind`).",
+      "enum": [
+        "permission",
+        "question",
+        "auth"
+      ],
+      "type": "string"
+    },
     "Bucket": {
       "additionalProperties": false,
       "description": "One allowance of an account, as the vendor counts it. A bucket that says `ok`, `low` or\n`exhausted` rests on a counted window or on the vendor's own word (`vendor_said`). A bucket\nthat rests on neither does not decode.",
@@ -677,7 +686,7 @@
       "type": "object"
     },
     "CapacityReach": {
-      "description": "Whether a harness reaches the endpoint of a model's road (version 25, [`crate::CAPACITY`]).",
+      "description": "Whether a harness reaches the endpoint of a model's road (version 26, [`crate::CAPACITY`]).",
       "oneOf": [
         {
           "const": "reached",
@@ -1196,10 +1205,10 @@
               "$ref": "#/$defs/Account"
             }
           ],
-          "description": "The account that the turn ran on, where the harness names it (version 25,\n[`crate::CAPACITY`])."
+          "description": "The account that the turn ran on, where the harness names it (version 26,\n[`crate::CAPACITY`])."
         },
         "error": {
-          "description": "The harness's own line (protocols 23 and 24 only: 25 says it in\n`outcome.evidence.line`).",
+          "description": "The harness's own line (protocols 23, 24 and 25 only: 26 says it in\n`outcome.evidence.line`).",
           "type": "string"
         },
         "outcome": {
@@ -1208,14 +1217,14 @@
               "$ref": "#/$defs/Outcome"
             }
           ],
-          "description": "Why it failed or was interrupted, from the harness's end state (version 25,\n[`crate::OUTCOMES`]). Absent where it finished."
+          "description": "Why it failed or was interrupted, from the harness's end state (version 26,\n[`crate::OUTCOMES`]). Absent where it finished."
         },
         "state": {
           "$ref": "#/$defs/TurnState",
           "description": "The state."
         },
         "vendor_model": {
-          "description": "The vendor's own id of the model that the turn ran on (version 25,\n[`crate::CAPACITY`]).",
+          "description": "The vendor's own id of the model that the turn ran on (version 26,\n[`crate::CAPACITY`]).",
           "type": "string"
         }
       },
@@ -2614,7 +2623,7 @@
             "minimum": 0,
             "type": "integer"
           },
-          "description": "Each method that the driver answers, and `outcome` (the shape of an outcome), with the\nnewest version of each that the driver speaks (version 25, [`crate::METHODS`]):\n`{\"capacity\": 1, \"outcome\": 1}`. The version that the two sides use is the lower of the\ntwo that they declare ([`crate::method::agreed`]); each side sends only the fields of\nthat version. The runtime sends only these methods. Every method of protocol 25 is at\nversion 1. Empty from a driver that picked an older protocol.",
+          "description": "Each method that the driver answers, and `outcome` (the shape of an outcome), with the\nnewest version of each that the driver speaks (version 26, [`crate::METHODS`]):\n`{\"capacity\": 1, \"outcome\": 1}`. The version that the two sides use is the lower of the\ntwo that they declare ([`crate::method::agreed`]); each side sends only the fields of\nthat version. The runtime sends only these methods. Every method of protocol 26 is at\nversion 1. Empty from a driver that picked an older protocol.",
           "type": "object"
         },
         "minimum": {
@@ -2626,7 +2635,7 @@
           "description": "The oldest release the driver speaks to."
         },
         "preset": {
-          "description": "The driver passes `start`'s `session_key` to its harness as the id of a new\nconversation, so `named` is that key (version 25, [`crate::METHODS`]). False: the\nharness names its own, and the runtime maps the turn to its backing.",
+          "description": "The driver passes `start`'s `session_key` to its harness as the id of a new\nconversation, so `named` is that key (version 26, [`crate::METHODS`]). False: the\nharness names its own, and the runtime maps the turn to its backing.",
           "type": "boolean"
         },
         "reader": {
@@ -3450,7 +3459,7 @@
             "minimum": 0,
             "type": "integer"
           },
-          "description": "Each method, and `outcome`, with the newest version of it that the runtime speaks\n(version 25, [`crate::method::spoken`]). The runtime sends it only where it offers no\nversion below 25: a program of 23 or 24 refuses a field that it does not know. Absent:\nthe runtime speaks version 1 of each.",
+          "description": "Each method, and `outcome`, with the newest version of it that the runtime speaks\n(version 26, [`crate::method::spoken`]). The runtime sends it only where it offers no\nversion below 26: a program of 23, 24 or 25 refuses a field that it does not know. Absent:\nthe runtime speaks version 1 of each.",
           "type": "object"
         },
         "protocol": {
@@ -4138,7 +4147,7 @@
               "$ref": "#/$defs/Account"
             }
           ],
-          "description": "The account that it runs on, where the harness names it (version 25,\n[`crate::CAPACITY`])."
+          "description": "The account that it runs on, where the harness names it (version 26,\n[`crate::CAPACITY`])."
         },
         "calls": {
           "default": [],
@@ -4213,6 +4222,13 @@
           },
           "type": "array"
         },
+        "statuses": {
+          "description": "Live OSC 7501 Program Status Protocol records reported by the harness or its\nextensions, with nearest-ancestor `app` inheritance applied (version 25,\n[`crate::PROGRAM_STATUS`]). Absent from a driver that picked 24 or older, or on a\nplugin door that did not welcome with `program_status: true`.",
+          "items": {
+            "$ref": "#/$defs/ProgramStatus"
+          },
+          "type": "array"
+        },
         "thinking": {
           "description": "The thinking level.",
           "type": "string"
@@ -4230,7 +4246,7 @@
           "type": "boolean"
         },
         "vendor_model": {
-          "description": "The vendor's own id of `model` (version 25, [`crate::CAPACITY`]).",
+          "description": "The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).",
           "type": "string"
         }
       },
@@ -4631,7 +4647,7 @@
     },
     "Models": {
       "additionalProperties": false,
-      "description": "`models`: the models that the harness runs here (protocols 23 and 24 only: 25 says\n[`super::capacity::Capacity`]). Its parameters are [`super::Empty`].",
+      "description": "`models`: the models that the harness runs here (protocols 23, 24 and 25 only: 26 says\n[`super::capacity::Capacity`]). Its parameters are [`super::Empty`].",
       "properties": {
         "models": {
           "description": "Each listed model, with the harness's default first.",
@@ -4917,7 +4933,7 @@
     },
     "Outcome": {
       "additionalProperties": false,
-      "description": "The one typed result of a failed act (PROTOCOL.md §8). It says the word, whose matter it is,\nwhether the words went in, and what it rests on. A refusal of protocol 25 is one, and so is\nthe end of a turn that failed. An outcome whose word the reader does not know reads at layer\n`unknown`, whatever layer it says.",
+      "description": "The one typed result of a failed act (PROTOCOL.md §8). It says the word, whose matter it is,\nwhether the words went in, and what it rests on. A refusal of protocol 26 is one, and so is\nthe end of a turn that failed. An outcome whose word the reader does not know reads at layer\n`unknown`, whatever layer it says.",
       "properties": {
         "evidence": {
           "$ref": "#/$defs/Evidence"
@@ -5723,6 +5739,65 @@
       ],
       "type": "object"
     },
+    "ProgramStatus": {
+      "additionalProperties": false,
+      "description": "One stored OSC 7501 record carried over `LiveState.statuses` and Steery's loopback ingress.",
+      "properties": {
+        "app": {
+          "description": "Stable program identifier (`[A-Za-z0-9_.+-]{1,32}`), inherited from nearest ancestor.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Hierarchical record path (`segment (\"/\" segment)*`). Absent means the root record.",
+          "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/BlockedKind"
+            }
+          ],
+          "description": "What a `blocked` record waits on. Absent for other states."
+        },
+        "msg": {
+          "description": "One human-readable status line (at most 2048 UTF-8 bytes, no control characters).",
+          "type": "string"
+        },
+        "progress": {
+          "description": "Percentage 0..=100 while `working` or `blocked`. Absent means indeterminate.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "description": "When this record started its current run, in milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/StatusState",
+          "description": "Current state of this record."
+        },
+        "title": {
+          "description": "Short human-readable label (at most 192 UTF-8 bytes, no control characters).",
+          "type": "string"
+        },
+        "updated_at": {
+          "description": "When this record was last updated, in milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "state",
+        "since",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "Programs": {
       "additionalProperties": false,
       "description": "What `host/programs` answers: the programs of the host, each as it answered `initialize`.\nFor each program that does not run, it also says why `serve` cannot start it.",
@@ -5814,7 +5889,7 @@
     },
     "Quota": {
       "additionalProperties": false,
-      "description": "`quota`: what the accounts of the harness have left (versions 22 to 24,\n[`crate::QUOTA`]: 25 says [`super::capacity::Capacity`]). Its parameters are\n[`super::Empty`].",
+      "description": "`quota`: what the accounts of the harness have left (versions 22 to 24,\n[`crate::QUOTA`]: 26 says [`super::capacity::Capacity`]). Its parameters are\n[`super::Empty`].",
       "properties": {
         "groups": {
           "description": "One entry for each quota group that the driver can say. Empty: the driver can say\nnone.",
@@ -6264,7 +6339,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames.",
+          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`\n(OSC 7501 records) on `state` frames after welcome.",
           "properties": {
             "door": {
               "format": "uint32",
@@ -6279,6 +6354,9 @@
               ]
             },
             "live": {
+              "type": "boolean"
+            },
+            "program_status": {
               "type": "boolean"
             },
             "t": {
@@ -6486,7 +6564,7 @@
               "$ref": "#/$defs/Account"
             }
           ],
-          "description": "The account that it runs on, where the harness names it (version 25,\n[`crate::CAPACITY`])."
+          "description": "The account that it runs on, where the harness names it (version 26,\n[`crate::CAPACITY`])."
         },
         "ended_at": {
           "format": "uint64",
@@ -6525,7 +6603,7 @@
           "type": "boolean"
         },
         "vendor_model": {
-          "description": "The vendor's own id of `model` (version 25, [`crate::CAPACITY`]).",
+          "description": "The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).",
           "type": "string"
         }
       },
@@ -7209,7 +7287,7 @@
           "type": "array"
         },
         "session_key": {
-          "description": "The idempotency key of the backing that this turn starts (version 25,\n[`crate::METHODS`]): a uuid. A second `start` with the same key finds the conversation\nthat the first one made. A driver that says `HarnessInfo.preset` gives it to the\nharness as the id of a new conversation. The runtime sends it to every driver that\npicked 25.",
+          "description": "The idempotency key of the backing that this turn starts (version 26,\n[`crate::METHODS`]): a uuid. A second `start` with the same key finds the conversation\nthat the first one made. A driver that says `HarnessInfo.preset` gives it to the\nharness as the id of a new conversation. The runtime sends it to every driver that\npicked 26.",
           "type": "string"
         },
         "thinking": {
@@ -7346,6 +7424,17 @@
         "granted"
       ],
       "type": "object"
+    },
+    "StatusState": {
+      "description": "The state of a stored OSC 7501 record (every protocol state except `clear`).",
+      "enum": [
+        "idle",
+        "working",
+        "done",
+        "blocked",
+        "error"
+      ],
+      "type": "string"
     },
     "Stdin": {
       "description": "What a launch's standard input carries.",
@@ -7661,10 +7750,10 @@
               "$ref": "#/$defs/Outcome"
             }
           ],
-          "description": "What this line says went wrong, typed once by the driver (version 25,\n[`crate::OUTCOMES`])."
+          "description": "What this line says went wrong, typed once by the driver (version 26,\n[`crate::OUTCOMES`])."
         },
         "refused": {
-          "description": "The refusal word that a line of standard error means (protocols 23 and 24 only: 25\nsays `outcome`).",
+          "description": "The refusal word that a line of standard error means (protocols 23, 24 and 25 only: 26\nsays `outcome`).",
           "type": "string"
         },
         "retry": {
@@ -7673,7 +7762,7 @@
               "$ref": "#/$defs/LiveRetry"
             }
           ],
-          "description": "The harness waits to try a failed request again: the try that failed, as the harness\ngave it (version 25, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same."
+          "description": "The harness waits to try a failed request again: the try that failed, as the harness\ngave it (version 26, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same."
         },
         "stage": {
           "allOf": [
@@ -7681,7 +7770,7 @@
               "$ref": "#/$defs/Stage"
             }
           ],
-          "description": "How far the launch got, where this line shows a step (version 25, [`crate::METHODS`]).\nEach stage renews the lease of the backing."
+          "description": "How far the launch got, where this line shows a step (version 26, [`crate::METHODS`]).\nEach stage renews the lease of the backing."
         },
         "title": {
           "description": "The title that the harness gave the named conversation.",
@@ -7891,7 +7980,7 @@
       "type": "object"
     }
   },
-  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v25.json",
+  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v26.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
@@ -7929,6 +8018,9 @@
     },
     {
       "$ref": "#/$defs/Beyond"
+    },
+    {
+      "$ref": "#/$defs/BlockedKind"
     },
     {
       "$ref": "#/$defs/Bucket"
@@ -8405,6 +8497,9 @@
       "$ref": "#/$defs/ProgramInfo"
     },
     {
+      "$ref": "#/$defs/ProgramStatus"
+    },
+    {
       "$ref": "#/$defs/Programs"
     },
     {
@@ -8561,6 +8656,9 @@
       "$ref": "#/$defs/Status"
     },
     {
+      "$ref": "#/$defs/StatusState"
+    },
+    {
       "$ref": "#/$defs/Stdin"
     },
     {
@@ -8630,6 +8728,6 @@
       "$ref": "#/$defs/Window"
     }
   ],
-  "description": "Every shape of the Steery program protocol, version 25 (PROTOCOL.md), and the release manifest programs are published by.",
+  "description": "Every shape of the Steery program protocol, version 26 (PROTOCOL.md), and the release manifest programs are published by.",
   "title": "Protocol"
 }

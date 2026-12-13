@@ -4,7 +4,7 @@ This document is the one contract between Steery's runtime (`steery`) and every 
 and **adapter**. It is also the contract between the control of the runtime and a remote
 host (§6). It is published under MIT in [steery-dev/sdk](https://github.com/steery-dev/sdk)
 with `steery-sdk`, the Rust crate that implements it. It is also published with the JSON
-Schema [`schema/protocol-v24.json`](schema/protocol-v24.json), which holds every shape below.
+Schema [`schema/protocol-v25.json`](schema/protocol-v25.json), which holds every shape below.
 Steery's own drivers ([steery-dev/drivers](https://github.com/steery-dev/drivers)) and
 adapters ([steery-dev/adapters](https://github.com/steery-dev/adapters)) are programs like
 any other. The runtime knows no program by its id, and every program is added in the same
@@ -1293,6 +1293,7 @@ door carries:
 | `ended` | `[{id, at}]`: top-level calls that ended lately, oldest first, at most 64. Their times are the true ends of the calls, and they win over the times of a transcript. |
 | `dialog?` | `{kind: select \| confirm \| input \| editor \| custom, title, since}`: the harness's own dialog, open in front of the person. |
 | `settled` | `[{began_at, at, says, failed, error?}]`: turns that Steery's words began and that ended, at most 16. `says` is as `turn.says` named them. |
+| `statuses?` | (version 25) `[{id?, state, kind?, progress?, app?, title?, msg?, since, updated_at}]`: live OSC 7501 Program Status Protocol (rev 0.4) records reported by the harness or its extensions, with nearest-ancestor `app` inheritance applied. Absent from a driver that picked 24 or older, and omitted on plugin `hello` and on a plugin door whose `welcome` did not set `program_status: true`. |
 
 A conversation is idle where all of these are true:
 
@@ -1333,12 +1334,13 @@ know. The connection stays. Every time is in milliseconds since 1970.
   says it. Until a moment comes, the runtime uses this folder when it opens or hands over
   the conversation. A runtime older than this field refuses a hello that carries it (4400).
 
-The runtime answers `{t: "welcome", door: 1, entries?: {after?}, live?}`, or it closes with
+The runtime answers `{t: "welcome", door: 1, entries?: {after?}, live?, program_status?}`, or it closes with
 a code. A plugin that gets a welcome to another door version sends nothing more. It waits
 for the runtime to close. `entries` is present where the runtime takes the records of the
 harness. `after` is the id of the last record that the runtime holds. It is absent to start
 at the first record of the conversation. `live: true` is present where the runtime takes
-`live` frames.
+`live` frames. `program_status: true` is present where the runtime takes `LiveState.statuses`
+(OSC 7501 records) on `state` frames after welcome.
 
 | Code | Why | The plugin |
 |---|---|---|
@@ -2081,6 +2083,11 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
   It removes: the methods `models` and `quota`; the words `refused`, `not-found`,
   `harness-busy`, `held` and `no-session`; the shape `{refused, line?}`; `turn/read`'s
   `refused` and `ended`'s `error`.
+- **Version 25** is version 24 with OSC 7501 Program Status Protocol (rev 0.4) records on
+  `LiveState` (`statuses`, §4.3) and `program_status` on the plugin door `welcome` (§4.4),
+  plus the shared `steery_sdk::osc7501` parser, scanner, and record store. A driver that
+  picked 24 or older sends no `statuses`, and a plugin omits `statuses` on `hello` and until
+  `welcome` sets `program_status: true`.
 - **Version 24** is version 23 with whose road a harness reaches a model (§4.2): a Model's
   `access`. Nothing else changed. A driver that picked 23 or older says none, and the server
   reads that it cannot tell. `steery_sdk::wire::said_in` leaves `access` out of each model

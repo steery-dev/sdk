@@ -22,8 +22,8 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
   exit 1
 fi
 
-# The train records `build` as this script starts, then `shipped`, or `failed` if it stops first.
-# `build` and `failed` take the release as `release`; `shipped` takes `version` and `commit`.
+# The train records `build` as this script starts, then `shipped`, or `fail` if it stops first.
+# Each takes the release as `version`, and the commit's URL as `commit` (`fail`: the `reason`).
 record() {
   "$steery" --workspace steery-dev weaves call --address resource/sdk-releases \
     --action "$1" --arguments "$2" "${@:3}" >/dev/null
@@ -36,24 +36,12 @@ uuid7() {
   printf '%s-%s-7%s-%x%s-%s\n' "${ms:0:8}" "${ms:8:4}" "${hex:0:3}" $((8 + (0x${hex:3:1} & 3))) "${hex:4:3}" "${hex:7:12}"
 }
 commit_url=https://github.com/steery-dev/sdk/commit/$commit
-# Use Weave 3.0's `release`/`source` inputs once program-releases moves; keep Weave 2's
-# `version`/`commit` inputs while the resource has not moved yet.
-is_w3=0
-"$steery" --workspace steery-dev instances get --address resource/sdk-releases >/dev/null 2>&1 && is_w3=1
-if [[ $is_w3 -eq 1 ]]; then
-  record build "{\"release\":\"$tag\",\"source\":\"$commit_url\"}"
-else
-  record build "{\"version\":\"$tag\",\"commit\":\"$commit_url\"}"
-fi
+record build "{\"version\":\"$tag\",\"commit\":\"$commit_url\"}"
 step=tagging tagged=0 shipped=0
 # A tag that never reached origin is deleted, so the same version can be released again.
 trap 'code=$?; if [[ $code -ne 0 && $shipped -eq 0 ]]; then
   [[ $tagged -eq 0 ]] || git tag -d "$tag" >/dev/null || true
-  if [[ $is_w3 -eq 1 ]]; then
-    record failed "{\"release\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
-  else
-    record failed "{\"version\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
-  fi
+  record fail "{\"version\":\"$tag\",\"reason\":\"release.sh exited $code while $step\"}" || true
 fi' EXIT
 
 git tag -a "$tag" -m "steery-sdk ${tag#v}" "$commit"

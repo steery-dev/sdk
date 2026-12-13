@@ -68,7 +68,7 @@ pub struct Client {
     notifications: Mutex<Option<mpsc::UnboundedReceiver<Notification>>>,
     next: AtomicU64,
     /// The protocol version the program picked in `initialize`.
-    protocol: OnceLock<u32>,
+    protocol: Arc<OnceLock<u32>>,
     reader: tokio::task::JoinHandle<()>,
 }
 
@@ -103,14 +103,15 @@ impl Client {
         };
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
         let (notify, notifications) = mpsc::unbounded_channel();
-        let reader = tokio::spawn(read(stdout, pending.clone(), notify));
+        let protocol = Arc::new(OnceLock::new());
+        let reader = tokio::spawn(read(stdout, pending.clone(), notify, protocol.clone()));
         Ok(Self {
             child: Mutex::new(child),
             stdin: tokio::sync::Mutex::new(Some(stdin)),
             pending,
             notifications: Mutex::new(Some(notifications)),
             next: AtomicU64::new(1),
-            protocol: OnceLock::new(),
+            protocol,
             reader,
         })
     }
@@ -308,6 +309,7 @@ async fn read(
     stdout: pipe::Receiver,
     pending: Pending,
     notify: mpsc::UnboundedSender<Notification>,
+    protocol: Arc<OnceLock<u32>>,
 ) {
     let mut stdout = BufReader::new(stdout);
     let mut line = Vec::new();
@@ -322,9 +324,15 @@ async fn read(
         if let Some(method) = message.get("method").and_then(Value::as_str) {
             // A program sends no requests in this version.
             if id.is_none() {
+                let params = message.get("params").cloned().unwrap_or(Value::Null);
+                if let Some(&picked) = protocol.get()
+                    && wire::check_said(picked, method, &params).is_err()
+                {
+                    continue;
+                }
                 let _ = notify.send(Notification {
                     method: method.to_owned(),
-                    params: message.get("params").cloned().unwrap_or(Value::Null),
+                    params,
                 });
             }
             continue;
@@ -885,7 +893,8 @@ mod tests {
         let every = crate::result(Lister::models()).unwrap();
         // Offered 22 or newer: the pick is the newest offered. Offered 21 and older: 21, or 3.
         for (offered, picked) in [
-            (crate::PROTOCOLS.to_vec(), 24),
+            (crate::PROTOCOLS.to_vec(), 25),
+            (vec![3, 21, 22, 23, 24], 24),
             (vec![3, 21, 22, 23], 23),
             (vec![3, 21, 22], 22),
             (vec![3, 21], 21),
@@ -912,7 +921,7 @@ mod tests {
             assert_eq!(initialized.protocol, picked);
 
             let said = match picked {
-                24 => json!({"models": [
+                24 | 25 => json!({"models": [
                     {"provider": "anthropic", "model": "opusplan", "thinking": [],
                         "runs": ["opus", "sonnet"], "access": "maker"},
                     {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
@@ -941,7 +950,7 @@ mod tests {
             assert_eq!(serde_json::to_value(models).unwrap(), said);
             // What 24 says, said at an older pick: the client reads it as invalid.
             let refused = match picked {
-                24 => Ok(()),
+                24 | 25 => Ok(()),
                 23 => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
                 older => Err(format!(
                     "`models` at protocol {older} has no field `/models/*/runs`"

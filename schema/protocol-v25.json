@@ -307,6 +307,15 @@
       ],
       "type": "object"
     },
+    "BlockedKind": {
+      "description": "What a `blocked` record waits on (`kind`).",
+      "enum": [
+        "permission",
+        "question",
+        "auth"
+      ],
+      "type": "string"
+    },
     "Call": {
       "additionalProperties": false,
       "description": "A tool call.",
@@ -3691,6 +3700,13 @@
           },
           "type": "array"
         },
+        "statuses": {
+          "description": "Live OSC 7501 Program Status Protocol records reported by the harness or its\nextensions, with nearest-ancestor `app` inheritance applied (version 25,\n[`crate::PROGRAM_STATUS`]). Absent from a driver that picked 24 or older, or on a\nplugin door that did not welcome with `program_status: true`.",
+          "items": {
+            "$ref": "#/$defs/ProgramStatus"
+          },
+          "type": "array"
+        },
         "thinking": {
           "description": "The thinking level.",
           "type": "string"
@@ -5126,6 +5142,65 @@
       ],
       "type": "object"
     },
+    "ProgramStatus": {
+      "additionalProperties": false,
+      "description": "One stored OSC 7501 record carried over `LiveState.statuses` and Steery's loopback ingress.",
+      "properties": {
+        "app": {
+          "description": "Stable program identifier (`[A-Za-z0-9_.+-]{1,32}`), inherited from nearest ancestor.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Hierarchical record path (`segment (\"/\" segment)*`). Absent means the root record.",
+          "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/BlockedKind"
+            }
+          ],
+          "description": "What a `blocked` record waits on. Absent for other states."
+        },
+        "msg": {
+          "description": "One human-readable status line (at most 2048 UTF-8 bytes, no control characters).",
+          "type": "string"
+        },
+        "progress": {
+          "description": "Percentage 0..=100 while `working` or `blocked`. Absent means indeterminate.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "description": "When this record started its current run, in milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/StatusState",
+          "description": "Current state of this record."
+        },
+        "title": {
+          "description": "Short human-readable label (at most 192 UTF-8 bytes, no control characters).",
+          "type": "string"
+        },
+        "updated_at": {
+          "description": "When this record was last updated, in milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "state",
+        "since",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "Programs": {
       "additionalProperties": false,
       "description": "What `host/programs` answers: the programs of the host, each as it answered `initialize`.\nFor each program that does not run, it also says why `serve` cannot start it.",
@@ -5667,7 +5742,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames.",
+          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`\n(OSC 7501 records) on `state` frames after welcome.",
           "properties": {
             "door": {
               "format": "uint32",
@@ -5682,6 +5757,9 @@
               ]
             },
             "live": {
+              "type": "boolean"
+            },
+            "program_status": {
               "type": "boolean"
             },
             "t": {
@@ -6665,6 +6743,17 @@
       ],
       "type": "object"
     },
+    "StatusState": {
+      "description": "The state of a stored OSC 7501 record (every protocol state except `clear`).",
+      "enum": [
+        "idle",
+        "working",
+        "done",
+        "blocked",
+        "error"
+      ],
+      "type": "string"
+    },
     "Stdin": {
       "description": "What a launch's standard input carries.",
       "oneOf": [
@@ -7157,7 +7246,7 @@
       "type": "object"
     }
   },
-  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v24.json",
+  "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v25.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
@@ -7186,6 +7275,9 @@
     },
     {
       "$ref": "#/$defs/Beyond"
+    },
+    {
+      "$ref": "#/$defs/BlockedKind"
     },
     {
       "$ref": "#/$defs/Call"
@@ -7623,6 +7715,9 @@
       "$ref": "#/$defs/ProgramInfo"
     },
     {
+      "$ref": "#/$defs/ProgramStatus"
+    },
+    {
       "$ref": "#/$defs/Programs"
     },
     {
@@ -7773,6 +7868,9 @@
       "$ref": "#/$defs/Status"
     },
     {
+      "$ref": "#/$defs/StatusState"
+    },
+    {
       "$ref": "#/$defs/Stdin"
     },
     {
@@ -7839,6 +7937,6 @@
       "$ref": "#/$defs/Way"
     }
   ],
-  "description": "Every shape of the Steery program protocol, version 24 (PROTOCOL.md), and the release manifest programs are published by.",
+  "description": "Every shape of the Steery program protocol, version 25 (PROTOCOL.md), and the release manifest programs are published by.",
   "title": "Protocol"
 }

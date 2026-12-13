@@ -773,6 +773,11 @@ const VERSIONED: &[(&str, &str, u32)] = &[
         "/models/*/access",
         crate::MODEL_ACCESS,
     ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/statuses",
+        crate::PROGRAM_STATUS,
+    ),
 ];
 
 /// The fields of `method`'s shape that `protocol` does not have.
@@ -927,5 +932,38 @@ mod tests {
         ] {
             assert!(with(bad).is_err(), "{why} is refused");
         }
+    }
+
+    /// `session/changed` carries `state.statuses` only from protocol 25 (`PROGRAM_STATUS`).
+    #[test]
+    fn session_changed_statuses_is_gated_to_protocol_25() {
+        let with_statuses = serde_json::json!({
+            "session": "s1",
+            "state": {
+                "turn": "idle",
+                "calls": [],
+                "statuses": [
+                    {"id": "worker/1", "state": "working", "app": "pi-subagents", "since": 1, "updated_at": 2}
+                ]
+            }
+        });
+        assert_eq!(
+            check_said(25, crate::method::SESSION_CHANGED, &with_statuses),
+            Ok(())
+        );
+        assert_eq!(
+            check_said(24, crate::method::SESSION_CHANGED, &with_statuses),
+            Err("`session/changed` at protocol 24 has no field `/state/statuses`".into())
+        );
+        let mut stripped = with_statuses.clone();
+        said_in(24, crate::method::SESSION_CHANGED, &mut stripped);
+        assert_eq!(
+            check_said(24, crate::method::SESSION_CHANGED, &stripped),
+            Ok(())
+        );
+        assert!(stripped.pointer("/state/statuses").is_none());
+        let mut kept = with_statuses;
+        said_in(25, crate::method::SESSION_CHANGED, &mut kept);
+        assert!(kept.pointer("/state/statuses").is_some());
     }
 }

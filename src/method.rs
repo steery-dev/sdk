@@ -18,9 +18,9 @@ pub trait Method {
     /// How long the runtime waits for the answer (PROTOCOL.md §9). For `host/call`, this is
     /// the time that it adds to the bound of the method that it carries ([`carried`]).
     const BOUND: Duration;
-    /// The refusal words that the request can answer with under protocols 23 and 24
-    /// (PROTOCOL.md §4–§6, §8). A refusal with one of these words is an answer that 23 and 24
-    /// allow for this request. Any other refusal is a fault of the program. From 25 on, every
+    /// The refusal words that the request can answer with under protocols 23, 24 and 25
+    /// (PROTOCOL.md §4–§6, §8). A refusal with one of these words is an answer that 23, 24 and 25
+    /// allow for this request. Any other refusal is a fault of the program. From 26 on, every
     /// request can refuse with any word of [`refusal::ALL`].
     const REFUSES: &'static [&'static str];
     /// The first protocol version that has the request (PROTOCOL.md §10). A runtime sends it
@@ -75,7 +75,7 @@ macro_rules! requests {
             }
         }
 
-        /// The refusal words of 23 and 24 of the request named `name` ([`Method::REFUSES`]).
+        /// The refusal words of 23, 24 and 25 of the request named `name` ([`Method::REFUSES`]).
         /// `None` for a name that is not a request of the protocol.
         pub fn refuses(name: &str) -> Option<&'static [&'static str]> {
             match name {
@@ -119,14 +119,14 @@ requests! {
     Held, HELD = "held": harness::Held => harness::HeldBy, seconds(10), [];
     /// What the driver can prove about a conversation now (§4.2).
     Idle, IDLE = "idle": harness::Held => harness::Sampled, seconds(20), [];
-    /// The models that the harness runs on this machine (§4.2). Protocol 25 asks `capacity`.
+    /// The models that the harness runs on this machine (§4.2). Protocol 26 asks `capacity`.
     Models, MODELS = "models": wire::Empty => harness::Models, seconds(30), [NO_BINARY, REFUSED]
-        until 25;
-    /// What the accounts of the harness have left (§4.2). Protocol 25 asks `capacity`.
+        until 26;
+    /// What the accounts of the harness have left (§4.2). Protocol 26 asks `capacity`.
     Quota, QUOTA = "quota": wire::Empty => harness::Quota, seconds(30), [NO_BINARY, REFUSED]
-        since 22 until 25;
+        since 22 until 26;
     /// The models that the harness runs here, and what each of its accounts has left (§4.2).
-    Capacity, CAPACITY = "capacity": wire::Empty => capacity::Capacity, seconds(30), [] since 25;
+    Capacity, CAPACITY = "capacity": wire::Empty => capacity::Capacity, seconds(30), [] since 26;
     /// The launch plan of a turn (§4.2).
     Start, START = "start": harness::Start => harness::Launch, seconds(10),
         [NOT_FOUND, NO_PLACE, MODEL_MISSING, SELECTION_UNSUPPORTED, NO_BINARY, START_FAILED];
@@ -255,7 +255,7 @@ requests! {
 /// and its `Evidence`, beside the methods (PROTOCOL.md §3).
 pub const OUTCOME: &str = "outcome";
 
-/// Every method of a driver in protocol 25 (PROTOCOL.md §4): the names that a driver's
+/// Every method of a driver in protocol 26 (PROTOCOL.md §4): the names that a driver's
 /// `methods` can declare, beside [`OUTCOME`].
 pub const DRIVER: &[&str] = &[
     SETUP_PLAN,
@@ -283,7 +283,7 @@ pub const DRIVER: &[&str] = &[
 ];
 
 /// The version of each method, and of [`OUTCOME`], that this crate speaks: what a runtime on
-/// it declares in `initialize` (PROTOCOL.md §3). Every one is version 1 in protocol 25.
+/// it declares in `initialize` (PROTOCOL.md §3). Every one is version 1 in protocol 26.
 pub fn spoken() -> std::collections::BTreeMap<String, u32> {
     DRIVER
         .iter()
@@ -293,7 +293,7 @@ pub fn spoken() -> std::collections::BTreeMap<String, u32> {
 }
 
 /// The version of `name` that two sides agree on: the lower of the two that they declare.
-/// `runtime` absent: the runtime offered 23 or 24 too, and speaks version 1 of everything.
+/// `runtime` absent: the runtime offered 23, 24 or 25 too, and speaks version 1 of everything.
 /// `None` where either side does not declare it.
 pub fn agreed(
     driver: &std::collections::BTreeMap<String, u32>,

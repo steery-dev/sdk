@@ -62,7 +62,7 @@ pub struct Model {
     pub reach: Option<Reach>,
 }
 
-/// Whether a harness reaches the endpoint of a model's road (version 25, [`crate::CAPACITY`]).
+/// Whether a harness reaches the endpoint of a model's road (version 26, [`crate::CAPACITY`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "CapacityReach"))]

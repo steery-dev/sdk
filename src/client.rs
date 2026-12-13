@@ -30,7 +30,7 @@ pub struct Notification {
 /// Why a call has no result.
 #[derive(Debug, thiserror::Error)]
 pub enum CallError {
-    /// The program refused: the outcome that it gave, or that its refusal of protocol 23 or 24
+    /// The program refused: the outcome that it gave, or that its refusal of protocol 23, 24 or 25
     /// reads as ([`Outcome::read_23`]).
     #[error("refused: {}", .0.word)]
     Refused(Box<Outcome>),
@@ -394,7 +394,7 @@ async fn read(
 }
 
 /// What one answer says, from a program that picked `protocol` and is of `kind` (both unknown
-/// on the host channel). A refusal is read by its shape: an outcome (`word`) is protocol 25's,
+/// on the host channel). A refusal is read by its shape: an outcome (`word`) is protocol 26's,
 /// and `{refused, line?}` is 23's and 24's. A program that picked a version says its own shape
 /// only; on the host channel, a `host/call` carries the refusal of whichever program answered.
 /// An outcome reads as its program may say it ([`Outcome::from_program`]).
@@ -416,7 +416,7 @@ fn answer(
         REFUSED_CODE => match error.get("data") {
             Some(data) if data.get("word").is_some() => match outcomes {
                 Some(false) => {
-                    CallError::Invalid("a refusal of protocol 23 or 24 that is an outcome".into())
+                    CallError::Invalid("a refusal of protocol 23, 24 or 25 that is an outcome".into())
                 }
                 _ => match Outcome::deserialize(data) {
                     Ok(outcome) => CallError::Refused(Box::new(outcome.from_program(kind))),
@@ -424,7 +424,7 @@ fn answer(
                 },
             },
             _ if outcomes == Some(true) => {
-                CallError::Invalid("a refusal of protocol 25 that is no outcome".into())
+                CallError::Invalid("a refusal of protocol 26 that is no outcome".into())
             }
             data => CallError::Refused(Box::new(
                 Outcome::read_23(
@@ -825,7 +825,7 @@ mod tests {
         }
     }
 
-    /// The runtime offers 23, 24 and 25: a program on this crate picks 25 and answers `mcp/list`
+    /// The runtime offers 23, 24, 25 and 26: a program on this crate picks 26 and answers `mcp/list`
     /// with each server's name and its URL bare, or no URL where its host cannot be told
     /// from a password. Offered 23 alone it picks 23, and the client never sends `capacity`
     /// to it; offered neither, it is refused. It names each listing, and given a listing's
@@ -869,9 +869,9 @@ mod tests {
 
         let new = start().await;
         assert_eq!(new.protocol(), None);
-        let initialized = new.initialize(&offer(vec![23, 24, 25])).await.unwrap();
-        assert_eq!(initialized.protocol, 25);
-        assert_eq!(new.protocol(), Some(25));
+        let initialized = new.initialize(&offer(vec![23, 24, 25, 26])).await.unwrap();
+        assert_eq!(initialized.protocol, 26);
+        assert_eq!(new.protocol(), Some(26));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness
@@ -1016,15 +1016,15 @@ mod tests {
         none.shutdown().await.unwrap();
     }
 
-    /// A driver that picked 25 is asked `capacity`, never `models` or `quota`, and never a
-    /// method that it does not declare. One that picked 23 or 24 is asked `models`, `quota`
+    /// A driver that picked 26 is asked `capacity`, never `models` or `quota`, and never a
+    /// method that it does not declare. One that picked 23, 24 or 25 is asked `models`, `quota`
     /// and `host/status`, never `capacity`. The driver's own log shows what arrived. The
     /// driver writes one `models` for every version: a model's `access` reaches the runtime at
     /// 24, and `serve` leaves it out at 23, where the client reads it as invalid. `capacity`
     /// is the same shape in each direction: states in snake case, `"all"` or a list of
     /// models, an account that is `null` where unknown, the model's `access` kept. A refusal
-    /// is an outcome at 25, with an unknown word kept verbatim at layer `unknown`; at 23 and
-    /// 24 it is `{refused, line}`, with `gone` said as 23's `not-found`, and each reads back
+    /// is an outcome at 26, with an unknown word kept verbatim at layer `unknown`; at 23, 24
+    /// and 25 it is `{refused, line}`, with `gone` said as 23's `not-found`, and each reads back
     /// as the same line.
     #[tokio::test]
     async fn a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape() {
@@ -1048,8 +1048,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let every = crate::result(Lister::models()).unwrap();
-        // Offered 25 alone, the runtime declares its methods too.
-        for (offered, picked) in [(vec![25], 25), (vec![24], 24), (vec![23], 23)] {
+        // Offered 26 alone, the runtime declares its methods too.
+        for (offered, picked) in [(vec![26], 26), (vec![24], 24), (vec![23], 23)] {
             let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
@@ -1106,7 +1106,7 @@ mod tests {
             let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
             let models = client.ask::<method::Models>(&wire::Empty {}).await;
             let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
-            // The Lister has no `host/status`: at 23 and 24 it is sent and not found; at 25 it
+            // The Lister has no `host/status`: at 23, 24 and 25 it is sent and not found; at 26 it
             // is not declared, so it is not sent.
             assert!(
                 matches!(host_status, Err(CallError::Unknown)),
@@ -1129,7 +1129,7 @@ mod tests {
                 panic!("{odd:?}");
             };
             assert_eq!(gone.evidence.line, "no such conversation");
-            // A word that the reader does not know stays verbatim at 25; at 23 and 24 it goes
+            // A word that the reader does not know stays verbatim at 26; at 23, 24 and 25 it goes
             // out as the method's catch-all.
             let odd_word = if picked >= crate::OUTCOMES {
                 Word::Unknown("cosmic-ray".into())

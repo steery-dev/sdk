@@ -1337,11 +1337,11 @@ pub struct Sample {
     /// The harness's own line, where it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The account that it runs on, where the harness names it (version 25,
+    /// The account that it runs on, where the harness names it (version 26,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
-    /// The vendor's own id of `model` (version 25, [`crate::CAPACITY`]).
+    /// The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_model: Option<String>,
     /// Nobody is in the conversation at all.
@@ -1350,7 +1350,7 @@ pub struct Sample {
     pub if_unheld: bool,
 }
 
-/// `models`: the models that the harness runs here (protocols 23 and 24 only: 25 says
+/// `models`: the models that the harness runs here (protocols 23, 24 and 25 only: 26 says
 /// [`super::capacity::Capacity`]). Its parameters are [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1439,7 +1439,7 @@ pub enum Access {
 }
 
 /// `quota`: what the accounts of the harness have left (versions 22 to 24,
-/// [`crate::QUOTA`]: 25 says [`super::capacity::Capacity`]). Its parameters are
+/// [`crate::QUOTA`]: 26 says [`super::capacity::Capacity`]). Its parameters are
 /// [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1616,11 +1616,11 @@ pub struct Start {
     /// always does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bare: Option<Bare>,
-    /// The idempotency key of the backing that this turn starts (version 25,
+    /// The idempotency key of the backing that this turn starts (version 26,
     /// [`crate::METHODS`]): a uuid. A second `start` with the same key finds the conversation
     /// that the first one made. A driver that says `HarnessInfo.preset` gives it to the
     /// harness as the id of a new conversation. The runtime sends it to every driver that
-    /// picked 25.
+    /// picked 26.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_key: Option<String>,
 }
@@ -1712,15 +1712,15 @@ pub struct TurnLine {
     /// How the turn ends, unless a later line says otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
-    /// The refusal word that a line of standard error means (protocols 23 and 24 only: 25
+    /// The refusal word that a line of standard error means (protocols 23, 24 and 25 only: 26
     /// says `outcome`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
-    /// How far the launch got, where this line shows a step (version 25, [`crate::METHODS`]).
+    /// How far the launch got, where this line shows a step (version 26, [`crate::METHODS`]).
     /// Each stage renews the lease of the backing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
-    /// What this line says went wrong, typed once by the driver (version 25,
+    /// What this line says went wrong, typed once by the driver (version 26,
     /// [`crate::OUTCOMES`]).
     #[serde(
         default,
@@ -1729,7 +1729,7 @@ pub struct TurnLine {
     )]
     pub outcome: Option<Outcome>,
     /// The harness waits to try a failed request again: the try that failed, as the harness
-    /// gave it (version 25, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same.
+    /// gave it (version 26, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<LiveRetry>,
     /// The events of the named conversation that this line gives. Each has the id that
@@ -1767,11 +1767,11 @@ pub enum Stage {
 pub struct Ended {
     /// The state.
     pub state: TurnState,
-    /// The harness's own line (protocols 23 and 24 only: 25 says it in
+    /// The harness's own line (protocols 23, 24 and 25 only: 26 says it in
     /// `outcome.evidence.line`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// Why it failed or was interrupted, from the harness's end state (version 25,
+    /// Why it failed or was interrupted, from the harness's end state (version 26,
     /// [`crate::OUTCOMES`]). Absent where it finished.
     #[serde(
         default,
@@ -1779,11 +1779,11 @@ pub struct Ended {
         skip_serializing_if = "Option::is_none"
     )]
     pub outcome: Option<Outcome>,
-    /// The account that the turn ran on, where the harness names it (version 25,
+    /// The account that the turn ran on, where the harness names it (version 26,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
-    /// The vendor's own id of the model that the turn ran on (version 25,
+    /// The vendor's own id of the model that the turn ran on (version 26,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_model: Option<String>,
@@ -2114,11 +2114,11 @@ pub struct LiveState {
     /// The thinking level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
-    /// The account that it runs on, where the harness names it (version 25,
+    /// The account that it runs on, where the harness names it (version 26,
     /// [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
-    /// The vendor's own id of `model` (version 25, [`crate::CAPACITY`]).
+    /// The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_model: Option<String>,
     /// The share of its context window left, 0 to 1.

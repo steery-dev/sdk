@@ -41,14 +41,14 @@ use tokio::sync::mpsc;
 /// - 24 is 23 with whose road a harness reaches a model by (a model's `access`). Nothing else
 ///   changed: a program that picked it also says the words of 23 and is asked `models` and
 ///   `quota`.
-/// - 25 is 24 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
+/// - 26 is 25 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
 ///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
 ///   `start`'s `session_key`.
 ///
 /// A program answers with the newest of these that the runtime offers. Each constant below
 /// names the version that added what it gates. The versions before 23 are no longer offered:
 /// their constants say only when a shape came.
-pub const PROTOCOLS: &[u32] = &[23, 24, 25];
+pub const PROTOCOLS: &[u32] = &[23, 24, 25, 26];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.
@@ -146,17 +146,17 @@ pub const MODEL_ACCESS: u32 = 24;
 /// ([`refusal::ALL`]), valid on every method, and in which `turn/read` and `ended` can say an
 /// `outcome` (PROTOCOL.md §2, §8). A program that picked an older version refuses with
 /// `{refused, line?}` ([`serve`] writes that shape for it) and says no `outcome`.
-pub const OUTCOMES: u32 = 25;
+pub const OUTCOMES: u32 = 26;
 
 /// The first version in which a driver answers `capacity` (PROTOCOL.md §4.2), and is no longer
 /// asked `models` or `quota`; and in which `ended`, a `Sample` and a `LiveState` can say
 /// `account` and `vendor_model`.
-pub const CAPACITY: u32 = 25;
+pub const CAPACITY: u32 = 26;
 
 /// The first version in which a driver declares its methods and `preset` (PROTOCOL.md §3.1),
 /// `start` carries `session_key`, and `turn/read` says a `stage` or a `retry` (§4.2). The
 /// runtime sends a driver that picked it only the methods that it declares.
-pub const METHODS: u32 = 25;
+pub const METHODS: u32 = 26;
 
 /// The version that a program answers `initialize` with: the newest version that it
 /// `speaks` and the runtime `offered`. None when they share none: [`serve`] then answers

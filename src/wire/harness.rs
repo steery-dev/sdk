@@ -2057,6 +2057,12 @@ pub struct LiveState {
     /// Turns that Steery's words began and that ended, at most 16.
     #[serde(default)]
     pub settled: Vec<LiveSettled>,
+    /// Live OSC 7501 Program Status Protocol records reported by the harness or its
+    /// extensions, with nearest-ancestor `app` inheritance applied (version 25,
+    /// [`crate::PROGRAM_STATUS`]). Absent from a driver that picked 24 or older, or on a
+    /// plugin door that did not welcome with `program_status: true`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statuses: Vec<crate::osc7501::ProgramStatus>,
 }
 
 /// Whether a count is none, which its field leaves out.

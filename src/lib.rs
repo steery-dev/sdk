@@ -17,13 +17,14 @@
 pub mod client;
 mod frame;
 pub mod listing;
+pub mod osc7501;
 pub mod release;
 #[cfg(unix)]
 pub mod start;
 pub mod wire;
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -57,10 +58,12 @@ use tokio::sync::mpsc;
 ///   `quota`).
 /// - 23 is 22 with what an alias runs (a model's `runs`).
 /// - 24 is 23 with whose road a harness reaches a model by (a model's `access`).
+/// - 25 is 24 with OSC 7501 program status records (`LiveState.statuses`, `Welcome.program_status`,
+///   and [`osc7501`]).
 ///
 /// A program answers with the newest of these that the runtime offers.
 pub const PROTOCOLS: &[u32] = &[
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
 ];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
@@ -154,6 +157,11 @@ pub const MODEL_RUNS: u32 = 23;
 /// ([`serve`] drops it, and [`wire::check_said`] reads it as invalid), and the runtime knows
 /// nothing of the road.
 pub const MODEL_ACCESS: u32 = 24;
+
+/// The first version in which `LiveState` can carry OSC 7501 program status records
+/// (`LiveState.statuses`, PROTOCOL.md §4.3). A driver that picked an older version says none
+/// ([`Notifier::notify`] drops it, and [`wire::check_said`] reads it as invalid).
+pub const PROGRAM_STATUS: u32 = 25;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.
@@ -293,12 +301,16 @@ pub fn result<T: Serialize>(value: T) -> Result<Value, Error> {
 #[derive(Clone)]
 pub struct Notifier {
     out: mpsc::UnboundedSender<Option<Vec<u8>>>,
+    picked: Arc<OnceLock<u32>>,
 }
 
 impl Notifier {
     /// Send `method` with `params`. After the runtime closes the program, the notifier
-    /// drops the message.
-    pub fn notify(&self, method: &str, params: Value) {
+    /// drops the message. Fields added after the picked protocol version are stripped.
+    pub fn notify(&self, method: &str, mut params: Value) {
+        if let Some(&protocol) = self.picked.get() {
+            wire::said_in(protocol, method, &mut params);
+        }
         let message = json!({ "jsonrpc": "2.0", "method": method, "params": params });
         let _ = self.out.send(Some(frame::encode(&message)));
     }
@@ -375,7 +387,11 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
         }
         stdout.flush().await
     });
-    let program = Arc::new(make(Notifier { out: out.clone() }));
+    let picked_shared = Arc::new(OnceLock::new());
+    let program = Arc::new(make(Notifier {
+        out: out.clone(),
+        picked: picked_shared.clone(),
+    }));
     let memo = Arc::new(Mutex::new(Memo::default()));
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut line = Vec::new();
@@ -467,6 +483,7 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
                         .said()
                         .map_err(|e| Error::Invalid(e.to_string()))?;
                     picked = Some(initialized.protocol);
+                    let _ = picked_shared.set(initialized.protocol);
                     Ok(said)
                 });
             give(&memo, &out, key, &id, answered);

@@ -1,6 +1,6 @@
 //! Writes one JSON Schema document holding every wire type and the release manifest under
 //! `$defs` to standard output: `cargo run --features schema --example schema`. Its output is
-//! `schema/protocol-v24.json`.
+//! `schema/protocol-v25.json`.
 
 use schemars::SchemaGenerator;
 use schemars::generate::SchemaSettings;
@@ -157,6 +157,9 @@ fn main() {
         harness::Dialog,
         harness::DialogKind,
         harness::LiveSettled,
+        steery_sdk::osc7501::ProgramStatus,
+        steery_sdk::osc7501::StatusState,
+        steery_sdk::osc7501::BlockedKind,
         door::PluginFrame,
         door::DoorMode,
         door::Live,
@@ -251,9 +254,9 @@ fn main() {
         .collect();
     let document = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v24.json",
+        "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v25.json",
         "title": "Protocol",
-        "description": "Every shape of the Steery program protocol, version 24 (PROTOCOL.md), and the release manifest programs are published by.",
+        "description": "Every shape of the Steery program protocol, version 25 (PROTOCOL.md), and the release manifest programs are published by.",
         "anyOf": refs,
         "$defs": defs,
     });

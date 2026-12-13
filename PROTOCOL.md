@@ -1340,7 +1340,10 @@ for the runtime to close. `entries` is present where the runtime takes the recor
 harness. `after` is the id of the last record that the runtime holds. It is absent to start
 at the first record of the conversation. `live: true` is present where the runtime takes
 `live` frames. `program_status: true` is present where the runtime takes `LiveState.statuses`
-(OSC 7501 records) on `state` frames after welcome.
+(OSC 7501 records) on `state` frames after welcome; the runtime sends it only when the harness's
+driver speaks protocol 25 or newer (`PROGRAM_STATUS`), so older Rust drivers that reject unknown
+`welcome` fields never see it. Door peers ignore unknown fields on door frames so future additive
+fields stay forward-compatible across mixed runtime and driver versions.
 
 | Code | Why | The plugin |
 |---|---|---|

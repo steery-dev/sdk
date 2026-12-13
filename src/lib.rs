@@ -32,39 +32,11 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
-/// Each protocol version that this crate speaks, oldest first (PROTOCOL.md §10):
+/// Each protocol version that this crate speaks, oldest first (PROTOCOL.md §10).
 ///
-/// - 4 is 3 with `mcp/list`.
-/// - 5 is 4 with needs (`setup/plan`'s `needs`, `needs/give`).
-/// - 6 is 5 with `call_ended`'s `waited`.
-/// - 7 is 6 with say ids (`say`'s `id`, `stop`'s `say`).
-/// - 8 is 7 with `identity.call_meta`.
-/// - 9 is 8 with a harness's `lines` and `hosted`.
-/// - 10 is 9 with `sessions/list`'s `after`, `cursor` and `gone`.
-/// - 11 is 10 without `recap`, which no supported runtime asks.
-/// - 12 is 11 with touches (`facts.touches`, `sessions/touched`).
-/// - 13 is 12 with a permission hook's `keeps`.
-/// - 14 is 13 with the setup format `yaml`.
-/// - 15 is 14 with a need asked again (`setup/plan`'s `ask`, `done`'s `unset`).
-/// - 16 is 15 with a bare start (`start`'s `bare`, a harness's `bare`).
-/// - 17 is 16 with Steery's words fitted to the harness (a hook's `room`, `setup`'s `skill`,
-///   the hooks `sub_agent_end` and `compacting`, a moment's `forked_from`).
-/// - 18 is 17 with when a harness last signed in (`models`' `signed_in_at`).
-/// - 19 is 18 with a failed call's own words (`call_ended`'s `error`).
-/// - 20 is 19 with opt-in tracking for sessions started outside Steery (`setup/plan`'s
-///   `track_external`).
-/// - 21 is 20 with a harness's own taste (a harness's `taste`).
-/// - 22 is 21 with the load of a host and the quota of a harness's account (`host/status`,
-///   `quota`).
-/// - 23 is 22 with what an alias runs (a model's `runs`).
-/// - 24 is 23 with whose road a harness reaches a model by (a model's `access`).
-/// - 25 is 24 with OSC 7501 program status records (`LiveState.statuses`, `Welcome.program_status`,
-///   and [`osc7501`]).
-///
+/// Protocol 25 is the floor; protocols 3–24 are retired.
 /// A program answers with the newest of these that the runtime offers.
-pub const PROTOCOLS: &[u32] = &[
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-];
+pub const PROTOCOLS: &[u32] = &[25];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.

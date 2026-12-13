@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "steery-sdk"
-version = "25.0.1"
+version = "25.1.0"
 dependencies = [
  "libc",
  "schemars",

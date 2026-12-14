@@ -92,8 +92,9 @@ impl Program for Example {
                 },
                 hooks: Vec::new(),
                 bare: false,
+                bare_tools: false,
                 preset: false,
-                // From protocol 26 the runtime asks only what a driver declares.
+                // From protocol 27 the runtime asks only what a driver declares.
                 methods: [
                     method::OUTCOME,
                     method::SETUP_PLAN,

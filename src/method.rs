@@ -119,14 +119,14 @@ requests! {
     Held, HELD = "held": harness::Held => harness::HeldBy, seconds(10), [];
     /// What the driver can prove about a conversation now (§4.2).
     Idle, IDLE = "idle": harness::Held => harness::Sampled, seconds(20), [];
-    /// The models that the harness runs on this machine (§4.2). Protocol 26 asks `capacity`.
+    /// The models that the harness runs on this machine (§4.2). Protocol 27 asks `capacity`.
     Models, MODELS = "models": wire::Empty => harness::Models, seconds(30), [NO_BINARY, REFUSED]
-        until 26;
-    /// What the accounts of the harness have left (§4.2). Protocol 26 asks `capacity`.
+        until 27;
+    /// What the accounts of the harness have left (§4.2). Protocol 27 asks `capacity`.
     Quota, QUOTA = "quota": wire::Empty => harness::Quota, seconds(30), [NO_BINARY, REFUSED]
-        since 22 until 26;
+        since 22 until 27;
     /// The models that the harness runs here, and what each of its accounts has left (§4.2).
-    Capacity, CAPACITY = "capacity": wire::Empty => capacity::Capacity, seconds(30), [] since 26;
+    Capacity, CAPACITY = "capacity": wire::Empty => capacity::Capacity, seconds(30), [] since 27;
     /// The launch plan of a turn (§4.2).
     Start, START = "start": harness::Start => harness::Launch, seconds(10),
         [NOT_FOUND, NO_PLACE, MODEL_MISSING, SELECTION_UNSUPPORTED, NO_BINARY, START_FAILED];

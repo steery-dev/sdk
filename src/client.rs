@@ -432,7 +432,7 @@ fn answer(
                 },
             },
             _ if outcomes == Some(true) => {
-                CallError::Invalid("a refusal of protocol 26 that is no outcome".into())
+                CallError::Invalid("a refusal of protocol 27 that is no outcome".into())
             }
             data => CallError::Refused(Box::new(
                 Outcome::read_23(
@@ -764,6 +764,7 @@ mod tests {
                     },
                     hooks: Vec::new(),
                     bare: false,
+                    bare_tools: false,
                     preset: false,
                     methods: [
                         method::OUTCOME,
@@ -881,8 +882,8 @@ mod tests {
             .initialize(&offer(crate::PROTOCOLS.to_vec()))
             .await
             .unwrap();
-        assert_eq!(initialized.protocol, 26);
-        assert_eq!(new.protocol(), Some(26));
+        assert_eq!(initialized.protocol, 27);
+        assert_eq!(new.protocol(), Some(27));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness
@@ -1059,10 +1060,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let every = crate::result(Lister::models()).unwrap();
-        // Offered 26 alone, the runtime declares its methods too; 25 is OSC 7501, still `models`.
+        // Offered 27 alone, the runtime declares its methods too; 25 and 26 still speak `models`.
         // Older offers below the floor (3-24) are rejected.
         assert_eq!(crate::pick(crate::PROTOCOLS, &[3, 21, 22, 23, 24]), None);
-        for (offered, picked) in [(vec![26], 26), (vec![25], 25)] {
+        for (offered, picked) in [(vec![27], 27), (vec![26], 26), (vec![25], 25)] {
             let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
@@ -1087,7 +1088,7 @@ mod tests {
             let capacity = client.ask::<method::Capacity>(&wire::Empty {}).await;
             if !new {
                 let said = match picked {
-                    24 | 25 => json!({"models": [
+                    24..=26 => json!({"models": [
                         {"provider": "anthropic", "model": "opusplan", "thinking": [],
                             "runs": ["opus", "sonnet"], "access": "maker"},
                         {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
@@ -1111,7 +1112,7 @@ mod tests {
                 assert_eq!(serde_json::to_value(models).unwrap(), said);
                 // What 24 says, said at 23: the client reads it as invalid.
                 let refused = match picked {
-                    24 | 25 => Ok(()),
+                    24..=26 => Ok(()),
                     _ => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
                 };
                 assert_eq!(wire::check_said(picked, method::MODELS, &every), refused);

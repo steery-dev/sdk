@@ -1,4 +1,4 @@
-# The program protocol, version 26
+# The program protocol, version 27
 
 This document is the one contract between Steery's runtime (`steery`) and every **driver**
 and **adapter**. It is also the contract between the control of the runtime and a remote
@@ -198,8 +198,9 @@ from nothing else. These surfaces are its apps, its web pages and its cards.
 | `facts` | What the holder rule and offers read, below. |
 | `hooks` | Every moment of the harness that the runtime reads (§4.1): `[Hook]`. |
 | `bare?` | The driver maps `start`'s `bare` (§4.2) for each act. Absent: false, and the runtime sends no `bare` (version 16). |
-| `methods` | (version 26) `{method: version}`: each method of §4 that the driver answers, and `outcome`, with the newest version of each that the driver speaks (`{"capacity": 1, "outcome": 1, "start": 1}`). The sides agree on the lower of their two versions (§3, method versions). It declares only methods of §4 and `outcome`, never `models` or `quota`, and at least the methods that every driver of its levels answers (`HarnessInfo::required`): `outcome`, `setup/plan`, `sessions/list`, `sessions/locate`; with `drive`, `held`, `idle`, `capacity`, `start`, `turn/read`, and `stop` unless its door is `plugin`; with a door of the harness's own, `say` and `pick`. A driver that picked 23, 24 or 25 declares none, and is asked every method of its levels. |
-| `preset?` | (version 26) The driver passes `start`'s `session_key` to its harness as the id of the new conversation, so `named` is that key. Absent: false. The harness names its own conversation, and the runtime maps the turn to its backing. |
+| `bare_tools?` | The driver maps `start`'s `bare.tools` (§4.2), including `none` for tool-less bare turns. Absent: false (version 26). |
+| `methods` | (version 27) `{method: version}`: each method of §4 that the driver answers, and `outcome`, with the newest version of each that the driver speaks (`{"capacity": 1, "outcome": 1, "start": 1}`). The sides agree on the lower of their two versions (§3, method versions). It declares only methods of §4 and `outcome`, never `models` or `quota`, and at least the methods that every driver of its levels answers (`HarnessInfo::required`): `outcome`, `setup/plan`, `sessions/list`, `sessions/locate`; with `drive`, `held`, `idle`, `capacity`, `start`, `turn/read`, and `stop` unless its door is `plugin`; with a door of the harness's own, `say` and `pick`. A driver that picked 25 or 26 declares none, and is asked every method of its levels. |
+| `preset?` | (version 27) The driver passes `start`'s `session_key` to its harness as the id of the new conversation, so `named` is that key. Absent: false. The harness names its own conversation, and the runtime maps the turn to its backing. |
 
 `facts` is:
 
@@ -1099,12 +1100,15 @@ conversation, where `facts.worktrees`. `start` first checks what it can check wi
 process (omp: that the model is an exact entry of omp's own list). Where that check fails,
 it refuses before anything runs.
 
-`bare` (version 16) is `{system}`: start or continue this conversation on `system` alone. It
+`bare` (version 16) is `{system, tools?}`: start or continue this conversation on `system` alone. It
 replaces the harness's own system prompt. None of the person's rules, global or project
-context files (`AGENTS.md`, `CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. Its
-only tool is a shell, to run `steery`. Steery's own door and hooks stay. A driver maps it to
-the harness's own flags for a new conversation, a fork and a continue alike. The runtime
-sends `bare` only to a driver that picked 16 or newer and says `bare: true` in `initialize`.
+context files (`AGENTS.md`, `CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. With
+`tools: "shell"` (default, omitted on the wire), its only tool is a shell, to run `steery`;
+with `tools: "none"` (version 26), every tool is disabled and any tool permission prompt is
+refused. Steery's own door and hooks stay. A driver maps it to the harness's own flags for a new
+conversation, a fork and a continue alike. The runtime sends `bare` only to a driver that picked
+16 or newer and says `bare: true` in `initialize`, and sends `bare.tools` only to a driver that
+picked 26 or newer and says `bare_tools: true`.
 
 `session_key` (version 26) is the idempotency key of the backing that the turn starts: a
 uuid. The runtime sends it to every driver that picked 26. A second `start` with the same key
@@ -2064,17 +2068,17 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 26. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 27. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. A change to the transport, to `initialize` or to the vocabulary gets a new
-protocol number. From 26, a change to one method's shape, or to the Outcome's, is a new
+protocol number. From 27, a change to one method's shape, or to the Outcome's, is a new
 version of that method or of `outcome`, which the sides agree on (§3, method versions),
 never a new protocol number. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`):
-23, 24, 25 and 26. SDK 26.1.0 drops 23, 24 and 25. The versions before 23 are no longer offered.
+25, 26 and 27. The versions before 25 are no longer offered.
 
-- **Version 26** is version 25 with the reconciler's driver wire. A driver that picked 23, 24
-  or 25 gets and says none of it, and keeps the shapes of its version.
+- **Version 27** is version 26 with the reconciler's driver wire. A driver that picked 25 or
+  26 gets and says none of it, and keeps the shapes of its version.
   - One Outcome (§8) for every refusal of every method, and for a failed turn
     (`turn/read`'s `outcome`, `ended`'s `outcome`), with one vocabulary of words.
   - `capacity` (§4.2) in place of `models` and `quota`, with `account` and
@@ -2084,12 +2088,15 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
     agree on each method's version, and the runtime sends only declared methods.
   - `start`'s `session_key`, and `turn/read`'s `stage` and `retry` (§4.2).
   - One answer to an `initialize` that offers no version that the program speaks:
-    `-32602` with `data: {"protocols"}` (§3). A program on `steery-sdk` 26 gives it to a
+    `-32602` with `data: {"protocols"}` (§3). A program on `steery-sdk` 27 gives it to a
     runtime of any version.
 
   It removes: the methods `models` and `quota`; the words `refused`, `not-found`,
   `harness-busy`, `held` and `no-session`; the shape `{refused, line?}`; `turn/read`'s
   `refused` and `ended`'s `error`.
+- **Version 26** is version 25 with `bare.tools` (`"shell" | "none"`, §4.2) and
+  `harness.bare_tools` (§3.1) for tool-less bare turns (such as a live canvas plotter). A driver
+  that picked 25 or older says no `bare_tools`, and the runtime sends it no `bare.tools`.
 - **Version 25** is version 24 with OSC 7501 Program Status Protocol (rev 0.4) records on
   `LiveState` (`statuses`, §4.3) and `program_status` on the plugin door `welcome` (§4.4),
   plus the shared `steery_sdk::osc7501` parser, scanner, and record store. A driver that

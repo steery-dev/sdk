@@ -1,20 +1,5 @@
 {
   "$defs": {
-    "About": {
-      "description": "Which backing of a move an outcome is about. A program leaves it absent: the runtime knows\nwhat it asked, and says it.",
-      "oneOf": [
-        {
-          "const": "source",
-          "description": "The backing that a move replaces.",
-          "type": "string"
-        },
-        {
-          "const": "target",
-          "description": "The backing that a move or a birth starts.",
-          "type": "string"
-        }
-      ]
-    },
     "Access": {
       "description": "Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]): how the\nroad relates to the company that made the model. Exactly one value fits each road. Only\nthe harness knows which of its providers is which, so its driver says it.",
       "oneOf": [
@@ -25,52 +10,12 @@
         },
         {
           "const": "configured",
-          "description": "An endpoint that the person named themselves in the harness's own configuration: their\nown gateway, or a local proxy. It is no service of another company.",
+          "description": "An endpoint that the person named themselves in the harness's own configuration,\nwhich is no service of another company: their own gateway, a local proxy.",
           "type": "string"
         },
         {
           "const": "third_party",
-          "description": "A service of another company that resells or routes the model. Examples are GitHub\nCopilot, Cursor, OpenRouter, Amazon Bedrock and Microsoft Azure. Google Vertex AI and\nAntigravity are this for a model that Google did not make. Such a service at an\naddress that the person configured is still this.",
-          "type": "string"
-        }
-      ]
-    },
-    "Account": {
-      "additionalProperties": false,
-      "description": "An account, never its secret: the hash of the vendor's most specific non-secret id, and what\nthat id names.",
-      "properties": {
-        "hash": {
-          "description": "The lowercase hex SHA-256 of `steery-account:<vendor>:<id>` ([`Account::of`]).",
-          "pattern": "^[0-9a-f]{64}$",
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/AccountKind",
-          "description": "What the id names."
-        }
-      },
-      "required": [
-        "hash",
-        "kind"
-      ],
-      "type": "object"
-    },
-    "AccountKind": {
-      "description": "What an account's id names.",
-      "oneOf": [
-        {
-          "const": "org",
-          "description": "An organization, which several people can share.",
-          "type": "string"
-        },
-        {
-          "const": "seat",
-          "description": "One person's seat.",
-          "type": "string"
-        },
-        {
-          "const": "key",
-          "description": "One API key.",
+          "description": "A service of another company that resells or routes the model: GitHub Copilot,\nCursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or\nAntigravity for a model that Google did not make. Such a service at an address that\nthe person configured is still this.",
           "type": "string"
         }
       ]
@@ -327,17 +272,36 @@
     },
     "Bare": {
       "additionalProperties": false,
-      "description": "Start or continue this conversation on `system` alone: it replaces the harness's own system\nprompt. None of the person's rules, global or project context files (`AGENTS.md`,\n`CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. Its only tool is a shell, to run\n`steery`. Steery's own door and hooks stay.",
+      "description": "Start or continue this conversation on `system` alone: it replaces the harness's own system\nprompt. None of the person's rules, global or project context files (`AGENTS.md`,\n`CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. With `tools: shell` (the default),\nits only tool is a shell, to run `steery`; with `tools: none` (version 26,\n[`crate::BARE_TOOLS`]), every tool is disabled and any tool permission prompt is refused.\nSteery's own door and hooks stay.",
       "properties": {
         "system": {
           "description": "The whole system prompt of the conversation.",
           "type": "string"
+        },
+        "tools": {
+          "$ref": "#/$defs/BareTools",
+          "description": "Which tools the bare conversation keeps (version 26, [`crate::BARE_TOOLS`]). Absent:\n`shell`."
         }
       },
       "required": [
         "system"
       ],
       "type": "object"
+    },
+    "BareTools": {
+      "description": "Which tools a bare conversation keeps (version 26, [`crate::BARE_TOOLS`]).",
+      "oneOf": [
+        {
+          "const": "shell",
+          "description": "A shell alone, to run `steery` (default for bare chats).",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No tools at all: read-only text output only, such as a live canvas plotter.",
+          "type": "string"
+        }
+      ]
     },
     "Beyond": {
       "additionalProperties": false,
@@ -365,112 +329,6 @@
         "auth"
       ],
       "type": "string"
-    },
-    "Bucket": {
-      "additionalProperties": false,
-      "description": "One allowance of an account, as the vendor counts it. A bucket that says `ok`, `low` or\n`exhausted` rests on a counted window or on the vendor's own word (`vendor_said`). A bucket\nthat rests on neither does not decode.",
-      "properties": {
-        "bucket": {
-          "description": "The vendor's id of the allowance, with the vendor first: `anthropic:weekly-opus`.",
-          "type": "string"
-        },
-        "models": {
-          "$ref": "#/$defs/BucketModels",
-          "description": "The models that spend it."
-        },
-        "retry_at": {
-          "description": "When it takes work again, where the vendor refused for it. Milliseconds since 1970.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "state": {
-          "$ref": "#/$defs/BucketState",
-          "description": "What it can do now."
-        },
-        "vendor_said": {
-          "description": "The vendor itself said `state` (its own state word), where no window counts it.",
-          "type": "boolean"
-        },
-        "windows": {
-          "description": "Each window that the vendor counts, with what is left. Empty where it counts none.",
-          "items": {
-            "$ref": "#/$defs/Window"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "bucket",
-        "models",
-        "state",
-        "windows"
-      ],
-      "type": "object"
-    },
-    "BucketModels": {
-      "anyOf": [
-        {
-          "const": "all"
-        },
-        {
-          "items": {
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        }
-      ]
-    },
-    "BucketState": {
-      "description": "What a bucket can do now. `ok`, `low` and `exhausted` rest on counted windows or the vendor's\nown word; with neither, it is `unknown`.",
-      "oneOf": [
-        {
-          "const": "ok",
-          "description": "It takes work.",
-          "type": "string"
-        },
-        {
-          "const": "low",
-          "description": "It takes work, and a window is nearly used up.",
-          "type": "string"
-        },
-        {
-          "const": "exhausted",
-          "description": "The vendor refused for it.",
-          "type": "string"
-        },
-        {
-          "const": "unknown",
-          "description": "Nothing counts it.",
-          "type": "string"
-        }
-      ]
-    },
-    "BusyHolder": {
-      "description": "Who holds a conversation that is `busy`.",
-      "oneOf": [
-        {
-          "const": "person",
-          "description": "A person is at it.",
-          "type": "string"
-        },
-        {
-          "const": "steery",
-          "description": "A turn that Steery started.",
-          "type": "string"
-        },
-        {
-          "const": "orphan",
-          "description": "A job that nobody owns: stuck.",
-          "type": "string"
-        },
-        {
-          "const": "unknown",
-          "description": "The program cannot tell.",
-          "type": "string"
-        }
-      ]
     },
     "Call": {
       "additionalProperties": false,
@@ -541,178 +399,6 @@
         "session"
       ],
       "type": "object"
-    },
-    "Capacity": {
-      "additionalProperties": false,
-      "description": "What `capacity` answers.",
-      "properties": {
-        "identities": {
-          "description": "Each account that the harness can run on here.",
-          "items": {
-            "$ref": "#/$defs/CapacityIdentity"
-          },
-          "type": "array"
-        },
-        "models": {
-          "description": "Each model that the harness runs here, with its default first.",
-          "items": {
-            "$ref": "#/$defs/CapacityModel"
-          },
-          "type": "array"
-        },
-        "watch": {
-          "description": "The files whose change changes the answer.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "models",
-        "identities",
-        "watch"
-      ],
-      "type": "object"
-    },
-    "CapacityIdentity": {
-      "additionalProperties": false,
-      "description": "One account of a harness at one vendor.",
-      "properties": {
-        "account": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Account"
-            }
-          ],
-          "description": "The account. `null`: the harness names none, so it is explicitly unknown."
-        },
-        "buckets": {
-          "description": "Each allowance of the account that the vendor counts.",
-          "items": {
-            "$ref": "#/$defs/Bucket"
-          },
-          "type": "array"
-        },
-        "signed_in": {
-          "$ref": "#/$defs/SignedIn",
-          "description": "Whether the harness is signed in to it here, as the harness says."
-        },
-        "signed_in_at": {
-          "description": "When it last signed in here, as the harness keeps it. Milliseconds since 1970. Only with\n`signed_in: yes`.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "vendor": {
-          "description": "The vendor, a lowercase token.",
-          "pattern": "^[a-z0-9-]+$",
-          "type": "string"
-        }
-      },
-      "required": [
-        "vendor",
-        "signed_in",
-        "buckets"
-      ],
-      "type": "object"
-    },
-    "CapacityModel": {
-      "additionalProperties": false,
-      "description": "One model that a harness runs.",
-      "properties": {
-        "access": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Access"
-            }
-          ],
-          "description": "Whose road the harness reaches the model by, as `models` says it at 24\n([`crate::MODEL_ACCESS`]). Absent: the driver cannot tell."
-        },
-        "cost": {
-          "description": "US dollars per million input tokens.",
-          "format": "double",
-          "type": "number"
-        },
-        "label": {
-          "description": "Its name as a person reads it (`Opus to plan, Sonnet to work`). Absent: `model`.",
-          "type": "string"
-        },
-        "levels": {
-          "description": "The thinking levels that it takes, in the harness's own words.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "model": {
-          "description": "Its id, as the harness spells it: what `start` and `pick` take.",
-          "type": "string"
-        },
-        "reach": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/CapacityReach"
-            }
-          ],
-          "description": "Whether the harness reaches the endpoint that its own configuration names for this\nmodel, as the driver found it for this answer. Absent: the driver cannot tell."
-        },
-        "runs": {
-          "description": "Where the model is an alias, the `vendor_model`s that it runs. Empty: it runs itself.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "vendor": {
-          "description": "The vendor that serves it, a lowercase token (`anthropic`, `google`). Absent: the\ndriver cannot name it (an alias, a model of a provider that the harness hides). A model\nwith no vendor maps to no bucket, so its allowance reads `unknown`.",
-          "pattern": "^[a-z0-9-]+$",
-          "type": "string"
-        },
-        "vendor_model": {
-          "description": "The vendor's own id of the model (`claude-opus-4-5`). Absent: the driver cannot name\nit; a run's `ended.vendor_model` names it later.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "model",
-        "levels"
-      ],
-      "type": "object"
-    },
-    "CapacityReach": {
-      "description": "Whether a harness reaches the endpoint of a model's road (version 26, [`crate::CAPACITY`]).",
-      "oneOf": [
-        {
-          "const": "reached",
-          "description": "The endpoint gave an HTTP answer within the bound. Its status is not read.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The endpoint gave no HTTP answer. `why` says which failure, in one line that names only\nthe scheme, host and port of the endpoint: `connection failed at http://127.0.0.1:8317`.",
-          "properties": {
-            "unreached": {
-              "additionalProperties": false,
-              "properties": {
-                "why": {
-                  "description": "At most [`crate::refusal::Evidence::LINE_MAX`] characters. A longer line does not\ndecode.",
-                  "maxLength": 600,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "why"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "unreached"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "Channel": {
       "description": "How `hosts/channel` reaches a host.",
@@ -1334,33 +1020,13 @@
       "additionalProperties": false,
       "description": "How a turn ended.",
       "properties": {
-        "account": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Account"
-            }
-          ],
-          "description": "The account that the turn ran on, where the harness names it (version 26,\n[`crate::CAPACITY`])."
-        },
         "error": {
-          "description": "The harness's own line (protocols 23, 24 and 25 only: 26 says it in\n`outcome.evidence.line`).",
+          "description": "The harness's own line.",
           "type": "string"
-        },
-        "outcome": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Outcome"
-            }
-          ],
-          "description": "Why it failed or was interrupted, from the harness's end state (version 26,\n[`crate::OUTCOMES`]). Absent where it finished."
         },
         "state": {
           "$ref": "#/$defs/TurnState",
           "description": "The state."
-        },
-        "vendor_model": {
-          "description": "The vendor's own id of the model that the turn ran on (version 26,\n[`crate::CAPACITY`]).",
-          "type": "string"
         }
       },
       "required": [
@@ -1911,75 +1577,6 @@
         "more",
         "reset",
         "whole"
-      ],
-      "type": "object"
-    },
-    "Evidence": {
-      "additionalProperties": false,
-      "description": "What an outcome rests on: the harness's own line, and the typed facts that it named.",
-      "properties": {
-        "about": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/About"
-            }
-          ],
-          "description": "Which backing of a move it is about. Only the runtime says it."
-        },
-        "account": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Account"
-            }
-          ],
-          "description": "The account that refused, where the harness names it."
-        },
-        "bucket": {
-          "description": "The vendor's bucket that is used up, as `capacity` names it.",
-          "type": "string"
-        },
-        "holder": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/BusyHolder"
-            }
-          ],
-          "description": "Who holds the conversation, for `busy`."
-        },
-        "line": {
-          "description": "One line for a person, at most [`Evidence::LINE_MAX`] characters: the harness's own\nwords where it said some. A longer line does not decode.",
-          "maxLength": 600,
-          "type": "string"
-        },
-        "retry_at": {
-          "description": "When the subject takes work again, where the vendor said. Milliseconds since 1970.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "status": {
-          "description": "The HTTP status that the vendor answered.",
-          "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "vendor": {
-          "description": "The model vendor, a lowercase token (`anthropic`).",
-          "pattern": "^[a-z0-9-]+$",
-          "type": "string"
-        },
-        "vendor_code": {
-          "description": "The vendor's own code for the failure (`rate_limit_error`).",
-          "type": "string"
-        },
-        "vendor_model": {
-          "description": "The vendor's own model id.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "line"
       ],
       "type": "object"
     },
@@ -2627,26 +2224,6 @@
       ],
       "type": "string"
     },
-    "Handed": {
-      "description": "Whether the words of an act went in.",
-      "oneOf": [
-        {
-          "const": "no",
-          "description": "Nothing went in.",
-          "type": "string"
-        },
-        {
-          "const": "maybe",
-          "description": "They possibly went in: look (`receipt/find`) before any retry.",
-          "type": "string"
-        },
-        {
-          "const": "yes",
-          "description": "They went in.",
-          "type": "string"
-        }
-      ]
-    },
     "HarnessFacts": {
       "additionalProperties": false,
       "description": "A driver's facts: what the runtime's holder rule and offers read.",
@@ -2714,6 +2291,10 @@
           "description": "The driver maps `start`'s `bare` (version 16, [`crate::BARE`]). The runtime sends `bare`\nonly to a driver that says so. A driver that picked an older version says false.",
           "type": "boolean"
         },
+        "bare_tools": {
+          "description": "The driver maps `start`'s `bare.tools` (version 26, [`crate::BARE_TOOLS`]), including\n`none` for tool-less bare turns. A driver that picked 25 or older says false\n([`Initialized::said`] drops it).",
+          "type": "boolean"
+        },
         "facts": {
           "$ref": "#/$defs/HarnessFacts",
           "description": "What the holder rule and offers read."
@@ -2752,15 +2333,6 @@
           "$ref": "#/$defs/Lines",
           "description": "Who writes the lines of its sessions (version 9). Absent: the agent writes them, and\nSteery's skill and hooks tell the agent how."
         },
-        "methods": {
-          "additionalProperties": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "description": "Each method that the driver answers, and `outcome` (the shape of an outcome), with the\nnewest version of each that the driver speaks (version 26, [`crate::METHODS`]):\n`{\"capacity\": 1, \"outcome\": 1}`. The version that the two sides use is the lower of the\ntwo that they declare ([`crate::method::agreed`]); each side sends only the fields of\nthat version. The runtime sends only these methods. Every method of protocol 26 is at\nversion 1. Empty from a driver that picked an older protocol.",
-          "type": "object"
-        },
         "minimum": {
           "allOf": [
             {
@@ -2768,10 +2340,6 @@
             }
           ],
           "description": "The oldest release the driver speaks to."
-        },
-        "preset": {
-          "description": "The driver passes `start`'s `session_key` to its harness as the id of a new\nconversation, so `named` is that key (version 26, [`crate::METHODS`]). False: the\nharness names its own, and the runtime maps the turn to its backing.",
-          "type": "boolean"
         },
         "reader": {
           "allOf": [
@@ -3588,15 +3156,6 @@
           "description": "The person's home folder.",
           "type": "string"
         },
-        "methods": {
-          "additionalProperties": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "description": "Each method, and `outcome`, with the newest version of it that the runtime speaks\n(version 26, [`crate::method::spoken`]). The runtime sends it only where it offers no\nversion below 26: a program of 23, 24 or 25 refuses a field that it does not know. Absent:\nthe runtime speaks version 1 of each.",
-          "type": "object"
-        },
         "protocol": {
           "description": "The protocol versions the runtime speaks.",
           "items": {
@@ -3782,56 +3341,6 @@
         "stdin"
       ],
       "type": "object"
-    },
-    "Layer": {
-      "description": "Whose matter an outcome is: what the server holds or asks because of it.",
-      "oneOf": [
-        {
-          "const": "harness",
-          "description": "The harness on this machine: its binary, sign-in, model or door.",
-          "type": "string"
-        },
-        {
-          "const": "provider",
-          "description": "The model provider as a whole.",
-          "type": "string"
-        },
-        {
-          "const": "account",
-          "description": "One account at the vendor.",
-          "type": "string"
-        },
-        {
-          "const": "session",
-          "description": "The conversation itself.",
-          "type": "string"
-        },
-        {
-          "const": "machine",
-          "description": "The machine or its host. Only an adapter and the runtime say it.",
-          "type": "string"
-        },
-        {
-          "const": "person",
-          "description": "What the person asked.",
-          "type": "string"
-        },
-        {
-          "const": "steery",
-          "description": "Steery's own runtime. Only the runtime says it.",
-          "type": "string"
-        },
-        {
-          "const": "transport",
-          "description": "The way between two sides. Only the runtime says it.",
-          "type": "string"
-        },
-        {
-          "const": "unknown",
-          "description": "Nobody can tell.",
-          "type": "string"
-        }
-      ]
     },
     "Level": {
       "description": "How much of the work with its harness a driver does.",
@@ -4273,14 +3782,6 @@
       "additionalProperties": false,
       "description": "The state of a running conversation, as a door gives it.",
       "properties": {
-        "account": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Account"
-            }
-          ],
-          "description": "The account that it runs on, where the harness names it (version 26,\n[`crate::CAPACITY`])."
-        },
         "calls": {
           "default": [],
           "description": "The top-level calls that run now, oldest first.",
@@ -4376,10 +3877,6 @@
         "typing": {
           "description": "The person's editor holds text; absent: it cannot say.",
           "type": "boolean"
-        },
-        "vendor_model": {
-          "description": "The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).",
-          "type": "string"
         }
       },
       "type": "object"
@@ -4779,7 +4276,7 @@
     },
     "Models": {
       "additionalProperties": false,
-      "description": "`models`: the models that the harness runs here (protocols 23, 24 and 25 only: 26 says\n[`super::capacity::Capacity`]). Its parameters are [`super::Empty`].",
+      "description": "`models`: the models that the harness runs here. Its parameters are [`super::Empty`].",
       "properties": {
         "models": {
           "description": "Each listed model, with the harness's default first.",
@@ -4992,25 +4489,6 @@
       ],
       "type": "object"
     },
-    "NoCommonProtocol": {
-      "additionalProperties": false,
-      "description": "The `data` of the one answer to an `initialize` whose `protocol` shares no version with\nthe program: a JSON-RPC error with code `-32602` ([`crate::INVALID_CODE`]), which\n[`crate::serve`] writes before the program's own `initialize` runs (PROTOCOL.md §3).",
-      "properties": {
-        "protocols": {
-          "description": "Every protocol version that the program speaks, oldest first.",
-          "items": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "protocols"
-      ],
-      "type": "object"
-    },
     "Notified": {
       "additionalProperties": false,
       "description": "`host/notified`: a program's notification, from the host.",
@@ -5062,58 +4540,6 @@
         "linux"
       ],
       "type": "string"
-    },
-    "Outcome": {
-      "additionalProperties": false,
-      "description": "The one typed result of a failed act (PROTOCOL.md §8). It says the word, whose matter it is,\nwhether the words went in, and what it rests on. A refusal of protocol 26 is one, and so is\nthe end of a turn that failed. An outcome whose word the reader does not know reads at layer\n`unknown`, whatever layer it says.",
-      "properties": {
-        "evidence": {
-          "$ref": "#/$defs/Evidence"
-        },
-        "handed": {
-          "$ref": "#/$defs/Handed"
-        },
-        "layer": {
-          "$ref": "#/$defs/Layer"
-        },
-        "word": {
-          "description": "A refusal word. Any string: a word that the reader does not know reads as unknown.",
-          "examples": [
-            "limited",
-            "unavailable",
-            "signed-out",
-            "model-missing",
-            "selection-unsupported",
-            "act-unsupported",
-            "no-binary",
-            "harness-outdated",
-            "start-failed",
-            "context-full",
-            "refused-request",
-            "policy-refused",
-            "gone",
-            "no-place",
-            "busy",
-            "no-door",
-            "no-answer",
-            "not-stopped",
-            "other-turn",
-            "untrusted",
-            "offline",
-            "outdated",
-            "fault",
-            "unclassified"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "word",
-        "layer",
-        "handed",
-        "evidence"
-      ],
-      "type": "object"
     },
     "Part": {
       "description": "What reaches a harness through a setup entry.",
@@ -6021,7 +5447,7 @@
     },
     "Quota": {
       "additionalProperties": false,
-      "description": "`quota`: what the accounts of the harness have left (versions 22 to 24,\n[`crate::QUOTA`]: 26 says [`super::capacity::Capacity`]). Its parameters are\n[`super::Empty`].",
+      "description": "`quota`: what the accounts of the harness have left (version 22, [`crate::QUOTA`]). Its\nparameters are [`super::Empty`].",
       "properties": {
         "groups": {
           "description": "One entry for each quota group that the driver can say. Empty: the driver can say\nnone.",
@@ -6580,14 +6006,6 @@
       "additionalProperties": false,
       "description": "What a driver can prove of a conversation now.",
       "properties": {
-        "account": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Account"
-            }
-          ],
-          "description": "The account that it runs on, where the harness names it (version 26,\n[`crate::CAPACITY`])."
-        },
         "ended_at": {
           "format": "uint64",
           "minimum": 0,
@@ -6623,10 +6041,6 @@
         "vacant": {
           "description": "Nobody is in the conversation at all.",
           "type": "boolean"
-        },
-        "vendor_model": {
-          "description": "The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).",
-          "type": "string"
         }
       },
       "required": [
@@ -7120,23 +6534,6 @@
       ],
       "type": "string"
     },
-    "SignedIn": {
-      "description": "Whether a harness is signed in to an account.",
-      "oneOf": [
-        {
-          "enum": [
-            "yes",
-            "no"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "unknown",
-          "description": "The driver cannot tell.",
-          "type": "string"
-        }
-      ]
-    },
     "SkillAt": {
       "description": "How an agent gets Steery's skill (§3.1, version 17).",
       "oneOf": [
@@ -7215,58 +6612,6 @@
       },
       "type": "object"
     },
-    "Stage": {
-      "description": "A step of a launch, as a turn's lines show it.",
-      "oneOf": [
-        {
-          "const": "spawned",
-          "description": "The process runs.",
-          "type": "string"
-        },
-        {
-          "const": "authenticating",
-          "description": "The harness signs in to its account.",
-          "type": "string"
-        },
-        {
-          "const": "listed",
-          "description": "The harness listed its models or conversations.",
-          "type": "string"
-        },
-        {
-          "const": "named",
-          "description": "The harness named the conversation.",
-          "type": "string"
-        },
-        {
-          "const": "took",
-          "description": "The harness took the words.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The harness waits on something before it goes on, which `why` says in one line.",
-          "properties": {
-            "waiting": {
-              "additionalProperties": false,
-              "properties": {
-                "why": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "why"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "waiting"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "Start": {
       "additionalProperties": false,
       "description": "`start`: the launch plan of a turn. It starts nothing.",
@@ -7306,10 +6651,6 @@
             "type": "string"
           },
           "type": "array"
-        },
-        "session_key": {
-          "description": "The idempotency key of the backing that this turn starts (version 26,\n[`crate::METHODS`]): a uuid. A second `start` with the same key finds the conversation\nthat the first one made. A driver that says `HarnessInfo.preset` gives it to the\nharness as the id of a new conversation. The runtime sends it to every driver that\npicked 26.",
-          "type": "string"
         },
         "thinking": {
           "description": "The thinking level, in the harness's own word.",
@@ -7765,33 +7106,9 @@
           "description": "The conversation that the harness named.",
           "type": "string"
         },
-        "outcome": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Outcome"
-            }
-          ],
-          "description": "What this line says went wrong, typed once by the driver (version 26,\n[`crate::OUTCOMES`])."
-        },
         "refused": {
-          "description": "The refusal word that a line of standard error means (protocols 23, 24 and 25 only: 26\nsays `outcome`).",
+          "description": "The refusal word that a line of standard error means.",
           "type": "string"
-        },
-        "retry": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/LiveRetry"
-            }
-          ],
-          "description": "The harness waits to try a failed request again: the try that failed, as the harness\ngave it (version 26, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same."
-        },
-        "stage": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Stage"
-            }
-          ],
-          "description": "How far the launch got, where this line shows a step (version 26, [`crate::METHODS`]).\nEach stage renews the lease of the backing."
         },
         "title": {
           "description": "The title that the harness gave the named conversation.",
@@ -7971,50 +7288,13 @@
         "label"
       ],
       "type": "object"
-    },
-    "Window": {
-      "additionalProperties": false,
-      "description": "One window of a bucket, counted over a span of time.",
-      "properties": {
-        "id": {
-          "description": "The span, as the vendor counts it: `5h`, `weekly`.",
-          "type": "string"
-        },
-        "left_pct": {
-          "description": "What is left, from 0 to 100. More does not decode.",
-          "format": "uint8",
-          "maximum": 100,
-          "minimum": 0,
-          "type": "integer"
-        },
-        "resets_at": {
-          "description": "When it is full again. Milliseconds since 1970.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "id",
-        "left_pct"
-      ],
-      "type": "object"
     }
   },
   "$id": "https://raw.githubusercontent.com/steery-dev/sdk/main/schema/protocol-v26.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "anyOf": [
     {
-      "$ref": "#/$defs/About"
-    },
-    {
       "$ref": "#/$defs/Access"
-    },
-    {
-      "$ref": "#/$defs/Account"
-    },
-    {
-      "$ref": "#/$defs/AccountKind"
     },
     {
       "$ref": "#/$defs/Act"
@@ -8038,40 +7318,19 @@
       "$ref": "#/$defs/Bare"
     },
     {
+      "$ref": "#/$defs/BareTools"
+    },
+    {
       "$ref": "#/$defs/Beyond"
     },
     {
       "$ref": "#/$defs/BlockedKind"
     },
     {
-      "$ref": "#/$defs/Bucket"
-    },
-    {
-      "$ref": "#/$defs/BucketModels"
-    },
-    {
-      "$ref": "#/$defs/BucketState"
-    },
-    {
-      "$ref": "#/$defs/BusyHolder"
-    },
-    {
       "$ref": "#/$defs/Call"
     },
     {
       "$ref": "#/$defs/CallMeta"
-    },
-    {
-      "$ref": "#/$defs/Capacity"
-    },
-    {
-      "$ref": "#/$defs/CapacityIdentity"
-    },
-    {
-      "$ref": "#/$defs/CapacityModel"
-    },
-    {
-      "$ref": "#/$defs/CapacityReach"
     },
     {
       "$ref": "#/$defs/Channel"
@@ -8155,9 +7414,6 @@
       "$ref": "#/$defs/Events"
     },
     {
-      "$ref": "#/$defs/Evidence"
-    },
-    {
       "$ref": "#/$defs/Execution"
     },
     {
@@ -8237,9 +7493,6 @@
     },
     {
       "$ref": "#/$defs/Group"
-    },
-    {
-      "$ref": "#/$defs/Handed"
     },
     {
       "$ref": "#/$defs/HarnessFacts"
@@ -8336,9 +7589,6 @@
     },
     {
       "$ref": "#/$defs/Launch"
-    },
-    {
-      "$ref": "#/$defs/Layer"
     },
     {
       "$ref": "#/$defs/Level"
@@ -8455,9 +7705,6 @@
       "$ref": "#/$defs/NeedLink"
     },
     {
-      "$ref": "#/$defs/NoCommonProtocol"
-    },
-    {
       "$ref": "#/$defs/Notified"
     },
     {
@@ -8468,9 +7715,6 @@
     },
     {
       "$ref": "#/$defs/Os"
-    },
-    {
-      "$ref": "#/$defs/Outcome"
     },
     {
       "$ref": "#/$defs/Part"
@@ -8653,9 +7897,6 @@
       "$ref": "#/$defs/SignalName"
     },
     {
-      "$ref": "#/$defs/SignedIn"
-    },
-    {
       "$ref": "#/$defs/SkillAt"
     },
     {
@@ -8663,9 +7904,6 @@
     },
     {
       "$ref": "#/$defs/Spoken"
-    },
-    {
-      "$ref": "#/$defs/Stage"
     },
     {
       "$ref": "#/$defs/Start"
@@ -8750,9 +7988,6 @@
     },
     {
       "$ref": "#/$defs/Way"
-    },
-    {
-      "$ref": "#/$defs/Window"
     }
   ],
   "description": "Every shape of the Steery program protocol, version 26 (PROTOCOL.md), and the release manifest programs are published by.",

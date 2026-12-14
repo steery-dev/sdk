@@ -1625,16 +1625,41 @@ pub struct Start {
     pub session_key: Option<String>,
 }
 
+/// Which tools a bare conversation keeps (version 26, [`crate::BARE_TOOLS`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BareTools {
+    /// A shell alone, to run `steery` (default for bare chats).
+    #[default]
+    Shell,
+    /// No tools at all: read-only text output only, such as a live canvas plotter.
+    None,
+}
+
+impl BareTools {
+    /// Whether this is the default (`shell`), omitted on the wire for backward compatibility.
+    pub fn is_default(&self) -> bool {
+        *self == Self::Shell
+    }
+}
+
 /// Start or continue this conversation on `system` alone: it replaces the harness's own system
 /// prompt. None of the person's rules, global or project context files (`AGENTS.md`,
-/// `CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. Its only tool is a shell, to run
-/// `steery`. Steery's own door and hooks stay.
+/// `CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. With `tools: shell` (the default),
+/// its only tool is a shell, to run `steery`; with `tools: none` (version 26,
+/// [`crate::BARE_TOOLS`]), every tool is disabled and any tool permission prompt is refused.
+/// Steery's own door and hooks stay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Bare {
     /// The whole system prompt of the conversation.
     pub system: String,
+    /// Which tools the bare conversation keeps (version 26, [`crate::BARE_TOOLS`]). Absent:
+    /// `shell`.
+    #[serde(default, skip_serializing_if = "BareTools::is_default")]
+    pub tools: BareTools,
 }
 
 /// A turn's launch plan, which the runtime starts through the operating-system adapter.

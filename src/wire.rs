@@ -122,6 +122,9 @@ impl Initialized {
             if self.protocol < crate::TASTE {
                 harness.remove("taste");
             }
+            if self.protocol < crate::BARE_TOOLS {
+                harness.remove("bare_tools");
+            }
             if self.protocol < crate::METHODS {
                 harness.remove("methods");
                 harness.remove("preset");
@@ -295,7 +298,7 @@ impl HarnessInfo {
         for (name, version) in &self.methods {
             if name != method::OUTCOME && !method::DRIVER.contains(&name.as_str()) {
                 return Err(format!(
-                    "the driver declares `{name}`, which no driver of protocol 26 answers"
+                    "the driver declares `{name}`, which no driver of protocol 27 answers"
                 ));
             }
             if *version == 0 {
@@ -524,16 +527,21 @@ pub struct HarnessInfo {
     /// only to a driver that says so. A driver that picked an older version says false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bare: bool,
+    /// The driver maps `start`'s `bare.tools` (version 26, [`crate::BARE_TOOLS`]), including
+    /// `none` for tool-less bare turns. A driver that picked 25 or older says false
+    /// ([`Initialized::said`] drops it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bare_tools: bool,
     /// The driver passes `start`'s `session_key` to its harness as the id of a new
-    /// conversation, so `named` is that key (version 26, [`crate::METHODS`]). False: the
+    /// conversation, so `named` is that key (version 27, [`crate::METHODS`]). False: the
     /// harness names its own, and the runtime maps the turn to its backing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub preset: bool,
     /// Each method that the driver answers, and `outcome` (the shape of an outcome), with the
-    /// newest version of each that the driver speaks (version 26, [`crate::METHODS`]):
+    /// newest version of each that the driver speaks (version 27, [`crate::METHODS`]):
     /// `{"capacity": 1, "outcome": 1}`. The version that the two sides use is the lower of the
     /// two that they declare ([`crate::method::agreed`]); each side sends only the fields of
-    /// that version. The runtime sends only these methods. Every method of protocol 26 is at
+    /// that version. The runtime sends only these methods. Every method of protocol 27 is at
     /// version 1. Empty from a driver that picked an older protocol.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub methods: BTreeMap<String, u32>,
@@ -948,6 +956,12 @@ const VERSIONED: &[(&str, &str, u32, u32)] = &[
         crate::PROGRAM_STATUS,
         u32::MAX,
     ),
+    (
+        crate::method::START,
+        "/bare/tools",
+        crate::BARE_TOOLS,
+        u32::MAX,
+    ),
 ];
 
 /// The fields of `method`'s shape that `protocol` does not have.
@@ -1138,5 +1152,112 @@ mod tests {
         let mut kept = with_statuses;
         said_in(25, crate::method::SESSION_CHANGED, &mut kept);
         assert!(kept.pointer("/state/statuses").is_some());
+    }
+
+    /// `start` carries `bare.tools` and `initialize` carries `harness.bare_tools` only from
+    /// protocol 26 (`BARE_TOOLS`).
+    #[test]
+    fn bare_tools_is_gated_to_protocol_26() {
+        let with_tools = serde_json::json!({
+            "act": "new",
+            "cwd": "/tmp",
+            "folder": "/tmp/turn",
+            "worktree": false,
+            "reads": [],
+            "bare": {
+                "system": "Draw strokes only.",
+                "tools": "none"
+            }
+        });
+        assert_eq!(check_said(26, crate::method::START, &with_tools), Ok(()));
+        assert_eq!(
+            check_said(25, crate::method::START, &with_tools),
+            Err("`start` at protocol 25 has no field `/bare/tools`".into())
+        );
+        let mut stripped = with_tools.clone();
+        said_in(25, crate::method::START, &mut stripped);
+        assert_eq!(check_said(25, crate::method::START, &stripped), Ok(()));
+        assert!(stripped.pointer("/bare/tools").is_none());
+        let mut kept = with_tools;
+        said_in(26, crate::method::START, &mut kept);
+        assert_eq!(
+            kept.pointer("/bare/tools"),
+            Some(&serde_json::json!("none"))
+        );
+
+        let default_bare = harness::Bare {
+            system: "Chat prompt".into(),
+            tools: harness::BareTools::Shell,
+        };
+        let encoded = serde_json::to_value(&default_bare).unwrap();
+        assert!(encoded.get("tools").is_none());
+
+        let mut init_25 = Initialized {
+            protocol: 25,
+            program: ProgramInfo {
+                id: "demo".parse().unwrap(),
+                kind: Kind::Harness,
+                label: "Demo".into(),
+                short: "Dm".into(),
+                release: "0.1.0".into(),
+                tint: None,
+                mark: None,
+            },
+            harness: Some(Box::new(HarnessInfo {
+                levels: vec![Level::Observe],
+                minimum: None,
+                sign_in: None,
+                knowing: "Demo".into(),
+                taste: None,
+                lines: Lines::Agent,
+                hosted: Default::default(),
+                transcript: None,
+                identity: Identity {
+                    executables: vec!["demo".into()],
+                    package: None,
+                    session_variable: None,
+                    call_meta: None,
+                },
+                setup: SetupFacts {
+                    skill: SkillAt::Listed,
+                    cuts_tool_text: false,
+                    call_bound: None,
+                },
+                reader: None,
+                facts: HarnessFacts {
+                    by_file: false,
+                    resumes_in_place: false,
+                    forks_beside: false,
+                    keeps: Keeps {
+                        model: false,
+                        thinking: false,
+                    },
+                    door: None,
+                    checks_idle: false,
+                    worktrees: false,
+                    acts: Vec::new(),
+                    touches: false,
+                },
+                hooks: Vec::new(),
+                bare: true,
+                bare_tools: true,
+                preset: false,
+                methods: BTreeMap::new(),
+            })),
+            machine: None,
+            settings: Vec::new(),
+        };
+        assert!(
+            init_25
+                .said()
+                .unwrap()
+                .pointer("/harness/bare_tools")
+                .is_none()
+        );
+        init_25.protocol = 26;
+        assert_eq!(
+            init_25.said().unwrap().pointer("/harness/bare_tools"),
+            Some(&serde_json::json!(true))
+        );
     }
 }

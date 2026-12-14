@@ -40,14 +40,15 @@ use tokio::sync::mpsc;
 /// - 25 is the floor (protocols 3–24 are retired): OSC 7501 program status records
 ///   (`LiveState.statuses`, `Welcome.program_status`, and [`osc7501`]), with the words of 23
 ///   ([`refusal::ONLY_23`]) and `models` / `quota`.
-/// - 26 is 25 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
+/// - 26 is 25 with `bare.tools` and `harness.bare_tools` for tool-less bare turns.
+/// - 27 is 26 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
 ///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
 ///   `start`'s `session_key`.
 ///
 /// A program answers with the newest of these that the runtime offers. Each constant below
 /// names the version that added what it gates. The versions before 25 are no longer offered:
 /// their constants say only when a shape came.
-pub const PROTOCOLS: &[u32] = &[25, 26];
+pub const PROTOCOLS: &[u32] = &[25, 26, 27];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.
@@ -146,21 +147,28 @@ pub const MODEL_ACCESS: u32 = 24;
 /// ([`Notifier::notify`] drops it, and [`wire::check_said`] reads it as invalid).
 pub const PROGRAM_STATUS: u32 = 25;
 
+/// The first version in which a harness can say `bare_tools` (`HarnessInfo.bare_tools`,
+/// PROTOCOL.md §3.1) and `start`'s `bare` can carry `tools` (`Bare.tools`, §4.2), including
+/// `none` for tool-less bare turns such as a live canvas plotter. A driver that picked 25 or
+/// older says no `bare_tools` ([`wire::Initialized::said`] drops it), and the runtime sends
+/// it no `bare.tools` ([`wire::said_in`] drops it).
+pub const BARE_TOOLS: u32 = 26;
+
 /// The first version in which a refusal is an [`refusal::Outcome`] of the one vocabulary
 /// ([`refusal::ALL`]), valid on every method, and in which `turn/read` and `ended` can say an
 /// `outcome` (PROTOCOL.md §2, §8). A program that picked an older version refuses with
 /// `{refused, line?}` ([`serve`] writes that shape for it) and says no `outcome`.
-pub const OUTCOMES: u32 = 26;
+pub const OUTCOMES: u32 = 27;
 
 /// The first version in which a driver answers `capacity` (PROTOCOL.md §4.2), and is no longer
 /// asked `models` or `quota`; and in which `ended`, a `Sample` and a `LiveState` can say
 /// `account` and `vendor_model`.
-pub const CAPACITY: u32 = 26;
+pub const CAPACITY: u32 = 27;
 
 /// The first version in which a driver declares its methods and `preset` (PROTOCOL.md §3.1),
 /// `start` carries `session_key`, and `turn/read` says a `stage` or a `retry` (§4.2). The
 /// runtime sends a driver that picked it only the methods that it declares.
-pub const METHODS: u32 = 26;
+pub const METHODS: u32 = 27;
 
 /// The version that a program answers `initialize` with: the newest version that it
 /// `speaks` and the runtime `offered`. None when they share none: [`serve`] then answers

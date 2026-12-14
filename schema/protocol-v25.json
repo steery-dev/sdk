@@ -724,6 +724,150 @@
       ],
       "type": "string"
     },
+    "DialogPrompt": {
+      "description": "A harness extension dialog prompt that Steery relays as a card.",
+      "oneOf": [
+        {
+          "description": "Pick one option from a list.",
+          "properties": {
+            "kind": {
+              "const": "select",
+              "type": "string"
+            },
+            "options": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "options"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Confirm yes or no.",
+          "properties": {
+            "kind": {
+              "const": "confirm",
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Enter a single line of text.",
+          "properties": {
+            "kind": {
+              "const": "input",
+              "type": "string"
+            },
+            "placeholder": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Enter or edit multi-line text.",
+          "properties": {
+            "kind": {
+              "const": "editor",
+              "type": "string"
+            },
+            "prefill": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DialogReply": {
+      "description": "The person's answer to a relayed [`PluginFrame::Dialog`].",
+      "oneOf": [
+        {
+          "description": "Selected option text (`select`) or entered text (`input`, `editor`).",
+          "properties": {
+            "outcome": {
+              "const": "value",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Confirmation choice (`confirm`).",
+          "properties": {
+            "confirmed": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "const": "confirmed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "confirmed"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Person declined, card was withdrawn, timed out, or Steery could not reach a person.",
+          "properties": {
+            "outcome": {
+              "const": "cancelled",
+              "type": "string"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Door": {
       "description": "How a harness's own live door treats a model pick.",
       "oneOf": [
@@ -4802,6 +4946,51 @@
             "t"
           ],
           "type": "object"
+        },
+        {
+          "description": "A harness UI dialog waiting on a person, relayed to Steery as a card. The plugin sends\nit only on a connection that the runtime welcomed with `dialog`. Re-sending the same\n`id` after reconnect re-attaches to the in-flight card instead of raising a second one.",
+          "properties": {
+            "id": {
+              "description": "Fresh UUIDv7 identifying this dialog across reconnects.",
+              "type": "string"
+            },
+            "prompt": {
+              "$ref": "#/$defs/DialogPrompt"
+            },
+            "t": {
+              "const": "dialog",
+              "type": "string"
+            },
+            "timeout_ms": {
+              "description": "Optional timeout in milliseconds from when the dialog opened.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "t",
+            "id",
+            "prompt"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The harness cancelled an in-flight dialog (abort signal, timeout, or session shutdown).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "t": {
+              "const": "dialog_cancel",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "id"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -5684,8 +5873,11 @@
       "description": "A frame the runtime sends. Unknown fields are ignored so additive fields stay forward-compatible.",
       "oneOf": [
         {
-          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`\n(OSC 7501 records) on `state` frames after welcome.",
+          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`\n(OSC 7501 records) on `state` frames after welcome. `dialog`: it relays\n[`PluginFrame::Dialog`] frames as Steery cards and answers with [`RuntimeFrame::Dialog`].",
           "properties": {
+            "dialog": {
+              "type": "boolean"
+            },
             "door": {
               "format": "uint32",
               "minimum": 0,
@@ -5733,6 +5925,27 @@
             "t",
             "id",
             "ok"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to a [`PluginFrame::Dialog`].",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "reply": {
+              "$ref": "#/$defs/DialogReply"
+            },
+            "t": {
+              "const": "dialog",
+              "type": "string"
+            }
+          },
+          "required": [
+            "t",
+            "id",
+            "reply"
           ],
           "type": "object"
         },
@@ -7125,6 +7338,12 @@
     },
     {
       "$ref": "#/$defs/DialogKind"
+    },
+    {
+      "$ref": "#/$defs/DialogPrompt"
+    },
+    {
+      "$ref": "#/$defs/DialogReply"
     },
     {
       "$ref": "#/$defs/Door"

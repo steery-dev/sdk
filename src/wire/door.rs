@@ -119,6 +119,65 @@ pub enum PluginFrame {
     /// The message of the agent while the agent writes it. The plugin sends it only on a
     /// connection that the runtime welcomed with `live`.
     Live(Live),
+    /// A harness UI dialog waiting on a person, relayed to Steery as a card. The plugin sends
+    /// it only on a connection that the runtime welcomed with `dialog`. Re-sending the same
+    /// `id` after reconnect re-attaches to the in-flight card instead of raising a second one.
+    Dialog {
+        /// Fresh UUIDv7 identifying this dialog across reconnects.
+        id: String,
+        prompt: DialogPrompt,
+        /// Optional timeout in milliseconds from when the dialog opened.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_ms: Option<u64>,
+    },
+    /// The harness cancelled an in-flight dialog (abort signal, timeout, or session shutdown).
+    DialogCancel { id: String },
+}
+
+/// A harness extension dialog prompt that Steery relays as a card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DialogPrompt {
+    /// Pick one option from a list.
+    Select {
+        title: String,
+        options: Vec<String>,
+    },
+    /// Confirm yes or no.
+    Confirm {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+    /// Enter a single line of text.
+    Input {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placeholder: Option<String>,
+    },
+    /// Enter or edit multi-line text.
+    Editor {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prefill: Option<String>,
+    },
+}
+
+/// The person's answer to a relayed [`PluginFrame::Dialog`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum DialogReply {
+    /// Selected option text (`select`) or entered text (`input`, `editor`).
+    Value { value: String },
+    /// Confirmation choice (`confirm`).
+    Confirmed { confirmed: bool },
+    /// Person declined, card was withdrawn, timed out, or Steery could not reach a person.
+    Cancelled {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
 }
 
 /// One assistant message while the agent writes it, as the harness has it now.
@@ -210,7 +269,8 @@ impl DoorMode {
 pub enum RuntimeFrame {
     /// The runtime accepted the hello. `entries`: this runtime takes the records of the
     /// harness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`
-    /// (OSC 7501 records) on `state` frames after welcome.
+    /// (OSC 7501 records) on `state` frames after welcome. `dialog`: it relays
+    /// [`PluginFrame::Dialog`] frames as Steery cards and answers with [`RuntimeFrame::Dialog`].
     Welcome {
         door: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,9 +279,13 @@ pub enum RuntimeFrame {
         live: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         program_status: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        dialog: bool,
     },
     /// The answer to a moment or a settle.
     Answer { id: String, ok: Spoken },
+    /// The answer to a [`PluginFrame::Dialog`].
+    Dialog { id: String, reply: DialogReply },
     /// Something the runtime asks of the copy.
     Ask(Ask),
 }
@@ -361,7 +425,7 @@ mod tests {
 
     #[test]
     fn runtime_welcome_ignores_unknown_additive_fields() {
-        let raw = r#"{"t":"welcome","door":1,"live":true,"program_status":true,"future_flag":true,"future_obj":{"k":1}}"#;
+        let raw = r#"{"t":"welcome","door":1,"live":true,"program_status":true,"dialog":true,"future_flag":true,"future_obj":{"k":1}}"#;
         let frame: RuntimeFrame = serde_json::from_str(raw).expect("parse welcome");
         assert_eq!(
             frame,
@@ -370,6 +434,7 @@ mod tests {
                 entries: None,
                 live: true,
                 program_status: true,
+                dialog: true,
             }
         );
     }
@@ -381,11 +446,81 @@ mod tests {
             entries: None,
             live: false,
             program_status: false,
+            dialog: false,
         };
         let encoded = serde_json::to_string(&welcome).expect("encode welcome");
         assert!(!encoded.contains("program_status"), "encoded: {encoded}");
+        assert!(!encoded.contains("dialog"), "encoded: {encoded}");
         let parsed: RuntimeFrame = serde_json::from_str(&encoded).expect("parse welcome");
         assert_eq!(parsed, welcome);
+    }
+
+    #[test]
+    fn dialog_frames_round_trip() {
+        let frames = [
+            PluginFrame::Dialog {
+                id: "d1".into(),
+                prompt: DialogPrompt::Select {
+                    title: "Pick DB".into(),
+                    options: vec!["SQLite".into(), "Postgres".into()],
+                },
+                timeout_ms: Some(30_000),
+            },
+            PluginFrame::Dialog {
+                id: "d2".into(),
+                prompt: DialogPrompt::Confirm {
+                    title: "Deploy?".into(),
+                    message: Some("Ship to prod".into()),
+                },
+                timeout_ms: None,
+            },
+            PluginFrame::Dialog {
+                id: "d3".into(),
+                prompt: DialogPrompt::Input {
+                    title: "Name".into(),
+                    placeholder: Some("my-api".into()),
+                },
+                timeout_ms: None,
+            },
+            PluginFrame::Dialog {
+                id: "d4".into(),
+                prompt: DialogPrompt::Editor {
+                    title: "Notes".into(),
+                    prefill: Some("draft".into()),
+                },
+                timeout_ms: None,
+            },
+            PluginFrame::DialogCancel { id: "d1".into() },
+        ];
+        for frame in frames {
+            let encoded = serde_json::to_string(&frame).expect("encode plugin dialog");
+            let parsed: PluginFrame = serde_json::from_str(&encoded).expect("decode plugin dialog");
+            assert_eq!(parsed, frame);
+        }
+        let replies = [
+            RuntimeFrame::Dialog {
+                id: "d1".into(),
+                reply: DialogReply::Value {
+                    value: "Postgres".into(),
+                },
+            },
+            RuntimeFrame::Dialog {
+                id: "d2".into(),
+                reply: DialogReply::Confirmed { confirmed: true },
+            },
+            RuntimeFrame::Dialog {
+                id: "d3".into(),
+                reply: DialogReply::Cancelled {
+                    why: Some("declined".into()),
+                },
+            },
+        ];
+        for frame in replies {
+            let encoded = serde_json::to_string(&frame).expect("encode runtime dialog");
+            let parsed: RuntimeFrame =
+                serde_json::from_str(&encoded).expect("decode runtime dialog");
+            assert_eq!(parsed, frame);
+        }
     }
 
     #[test]

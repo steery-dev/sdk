@@ -1198,7 +1198,7 @@ know. The connection stays. Every time is in milliseconds since 1970.
   says it. Until a moment comes, the runtime uses this folder when it opens or hands over
   the conversation. A runtime older than this field refuses a hello that carries it (4400).
 
-The runtime answers `{t: "welcome", door: 1, entries?: {after?}, live?, program_status?}`, or it closes with
+The runtime answers `{t: "welcome", door: 1, entries?: {after?}, live?, program_status?, dialog?}`, or it closes with
 a code. A plugin that gets a welcome to another door version sends nothing more. It waits
 for the runtime to close. `entries` is present where the runtime takes the records of the
 harness. `after` is the id of the last record that the runtime holds. It is absent to start
@@ -1206,8 +1206,10 @@ at the first record of the conversation. `live: true` is present where the runti
 `live` frames. `program_status: true` is present where the runtime takes `LiveState.statuses`
 (OSC 7501 records) on `state` frames after welcome; the runtime sends it only when the harness's
 driver speaks protocol 25 or newer (`PROGRAM_STATUS`), so older Rust drivers that reject unknown
-`welcome` fields never see it. Door peers ignore unknown fields on door frames so future additive
-fields stay forward-compatible across mixed runtime and driver versions.
+`welcome` fields never see it. `dialog: true` is present where the runtime relays `dialog` frames
+as Steery cards and answers them with `{t: "dialog", id, reply}`. Door peers ignore unknown fields
+on door frames so future additive fields stay forward-compatible across mixed runtime and driver
+versions.
 
 | Code | Why | The plugin |
 |---|---|---|
@@ -1239,6 +1241,8 @@ without a lead takes words and picks where its mode is `tui` or `rpc`, or where 
 | `entries` | `after?, records: [Record]`: the records of the harness (§4.1), in the order that it appended them. `after` is the id of the record before the first one here. It is absent where they start at the first record of the conversation. | nothing |
 | `lost` | `why`: the copy cannot continue from `welcome.entries.after`. This connection carries no entries. | nothing |
 | `live` | `message, at, first_at, parts: [{voice: agent \| thought, from, text}], forming?, end?: {stop: stop \| length \| tool_use \| aborted \| error}`: the message of the agent while the harness writes it | nothing |
+| `dialog` | `id, prompt: {kind: select, title, options} \| {kind: confirm, title, message?} \| {kind: input, title, placeholder?} \| {kind: editor, title, prefill?}, timeout_ms?`: a harness UI dialog waiting on a person. Sent only after a welcome with `dialog: true`, and re-sent with the same `id` on reconnect while waiting. | `{t: "dialog", id, reply: {outcome: value, value} \| {outcome: confirmed, confirmed} \| {outcome: cancelled, why?}}` |
+| `dialog_cancel` | `id`: the harness cancelled an in-flight `dialog` (abort signal, timeout, or shutdown). The runtime ends the open card. | nothing |
 
 A plugin keeps the moments that did not get an answer, at most 256. It sends them again on
 its next connection. The runtime reads a moment `id` once. The plugin waits for the answer

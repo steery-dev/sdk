@@ -1,16 +1,18 @@
 //! The side of the runtime: start a program, speak to it, and end it (PROTOCOL.md §2).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::refusal::Outcome;
 use crate::start::{AsyncChild, Command, Stdio};
 use crate::{INVALID_CODE, REFUSED_CODE, UNKNOWN_CODE, frame, method, wire};
 
@@ -28,10 +30,10 @@ pub struct Notification {
 /// Why a call has no result.
 #[derive(Debug, thiserror::Error)]
 pub enum CallError {
-    /// The program refused. `word` is the word that it gave, and `line` is its one line for
-    /// a person.
-    #[error("refused: {word}")]
-    Refused { word: String, line: Option<String> },
+    /// The program refused: the outcome that it gave, or that its refusal of protocol 23, 24 or 25
+    /// reads as ([`Outcome::read_23`]).
+    #[error("refused: {}", .0.word)]
+    Refused(Box<Outcome>),
     /// The program has no such method.
     #[error("unknown method")]
     Unknown,
@@ -45,6 +47,10 @@ pub enum CallError {
     /// the result of the method.
     #[error("invalid: {0}")]
     Invalid(String),
+    /// The program speaks no protocol that `initialize` offered: every version that it
+    /// speaks (PROTOCOL.md §3).
+    #[error("the program speaks none of the protocols offered: {:?}", .0.protocols)]
+    NoCommonProtocol(wire::NoCommonProtocol),
     /// Any other JSON-RPC error.
     #[error("error {code}: {message}")]
     Remote { code: i64, message: String },
@@ -53,7 +59,7 @@ pub enum CallError {
 /// One caller waiting for an id's answer.
 struct Waiter {
     serial: u64,
-    answer: oneshot::Sender<Result<Value, CallError>>,
+    answer: oneshot::Sender<Value>,
 }
 
 /// Every id still owed, by id; `None` once the program's output has ended.
@@ -69,6 +75,12 @@ pub struct Client {
     next: AtomicU64,
     /// The protocol version the program picked in `initialize`.
     protocol: Arc<OnceLock<u32>>,
+    /// What the program is, after it answered `initialize`.
+    kind: OnceLock<wire::Kind>,
+    /// For a driver on [`crate::METHODS`] or newer, each method that both sides declare, at
+    /// the version that they agree on ([`method::agreed`]). Unset for an adapter and for an
+    /// older pick: then each method of the version goes.
+    methods: OnceLock<BTreeMap<String, u32>>,
     reader: tokio::task::JoinHandle<()>,
 }
 
@@ -112,14 +124,17 @@ impl Client {
             notifications: Mutex::new(Some(notifications)),
             next: AtomicU64::new(1),
             protocol,
+            kind: OnceLock::new(),
+            methods: OnceLock::new(),
             reader,
         })
     }
 
-    /// Send `initialize`, and read what the program is. The result is [`CallError::Invalid`]
-    /// when the program names a protocol version that `params` did not offer, or breaks a
-    /// rule that [`wire::Initialized::check`] reads. Then [`Client::protocol`] is the
-    /// version that the program names.
+    /// Send `initialize`, and read what the program is. The result is
+    /// [`CallError::NoCommonProtocol`] when the program speaks none of the versions that
+    /// `params` offers, and [`CallError::Invalid`] when the program names a protocol version
+    /// that `params` did not offer, or breaks a rule that [`wire::Initialized::check`] reads.
+    /// Then [`Client::protocol`] is the version that the program names.
     pub async fn initialize(
         &self,
         params: &wire::InitializeParams,
@@ -133,6 +148,20 @@ impl Client {
         }
         initialized.check().map_err(CallError::Invalid)?;
         let _ = self.protocol.set(initialized.protocol);
+        let _ = self.kind.set(initialized.program.kind);
+        if initialized.protocol >= crate::METHODS
+            && let Some(harness) = &initialized.harness
+        {
+            let agreed = harness
+                .methods
+                .keys()
+                .filter_map(|name| {
+                    method::agreed(&harness.methods, params.methods.as_ref(), name)
+                        .map(|version| (name.clone(), version))
+                })
+                .collect();
+            let _ = self.methods.set(agreed);
+        }
         Ok(initialized)
     }
 
@@ -141,13 +170,29 @@ impl Client {
         self.protocol.get().copied()
     }
 
+    /// The version of `method` (or of [`method::OUTCOME`]) that the runtime and the program
+    /// agreed on: the lower of the two that they declare, from [`crate::METHODS`] on; else 1
+    /// for each method of the version that it picked. None where either side does not declare
+    /// it. Each side sends only the fields of that version.
+    pub fn agreed(&self, method: &str) -> Option<u32> {
+        match self.methods.get() {
+            Some(methods) => methods.get(method).copied(),
+            None => Some(1),
+        }
+    }
+
     /// Send the request `M` with `params`, wait at most its bound (PROTOCOL.md §9), and read
-    /// the answer as its result. A request newer than the version that the program picked
-    /// gives [`CallError::Unknown`]. The client does not send it. It sends `params` in the
-    /// shape of the picked version ([`wire::said_in`]), and reads an answer with a field that
-    /// the version has not as [`CallError::Invalid`] ([`wire::check_said`]).
+    /// the answer as its result. A request that the version that the program picked does not
+    /// have, or that the two sides did not both declare, gives [`CallError::Unknown`]. The
+    /// client does not send it. It sends `params` in the shape of the picked version
+    /// ([`wire::said_in`]), and reads an answer with a field that the version has not as
+    /// [`CallError::Invalid`] ([`wire::check_said`]).
     pub async fn ask<M: method::Method>(&self, params: &M::Params) -> Result<M::Result, CallError> {
-        if self.protocol().is_some_and(|picked| picked < M::SINCE) {
+        let unasked = self
+            .protocol()
+            .is_some_and(|picked| picked < M::SINCE || picked >= M::UNTIL);
+        let undeclared = M::NAME != method::SHUTDOWN && self.agreed(M::NAME).is_none();
+        if unasked || undeclared {
             return Err(CallError::Unknown);
         }
         let mut params =
@@ -214,7 +259,7 @@ impl Client {
             return Err(error);
         }
         match tokio::time::timeout_at(deadline, answered).await {
-            Ok(Ok(answer)) => answer,
+            Ok(Ok(message)) => self::answer(&message, self.protocol(), self.kind.get().copied()),
             Ok(Err(_)) => Err(CallError::Closed),
             Err(_) => {
                 // A late answer is dropped.
@@ -349,32 +394,62 @@ async fn read(
             pending.as_mut().and_then(|pending| pending.remove(&key))
         };
         for waiter in waiters.into_iter().flatten() {
-            let _ = waiter.answer.send(answer(&message));
+            let _ = waiter.answer.send(message.clone());
         }
     }
     // Every waiter's sender is dropped with the map: each reads as closed.
     pending.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
-/// What one answer says.
-fn answer(message: &Value) -> Result<Value, CallError> {
+/// What one answer says, from a program that picked `protocol` and is of `kind` (both unknown
+/// on the host channel). A refusal is read by its shape: an outcome (`word`) is protocol 26's,
+/// and `{refused, line?}` is 23's and 24's. A program that picked a version says its own shape
+/// only; on the host channel, a `host/call` carries the refusal of whichever program answered.
+/// An outcome reads as its program may say it ([`Outcome::from_program`]).
+fn answer(
+    message: &Value,
+    protocol: Option<u32>,
+    kind: Option<wire::Kind>,
+) -> Result<Value, CallError> {
     let Some(error) = message.get("error") else {
         return Ok(message.get("result").cloned().unwrap_or(Value::Null));
     };
     let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
-    let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
-    let message = text(error.get("message")).unwrap_or_default();
+    fn text(value: Option<&Value>) -> Option<&str> {
+        value.and_then(Value::as_str)
+    }
+    let message = text(error.get("message")).unwrap_or_default().to_owned();
+    let outcomes = protocol.map(|picked| picked >= crate::OUTCOMES);
     Err(match code {
-        REFUSED_CODE => {
-            let data = error.get("data");
-            CallError::Refused {
-                word: text(data.and_then(|data| data.get("refused")))
-                    .unwrap_or_else(|| crate::refusal::REFUSED.to_owned()),
-                line: text(data.and_then(|data| data.get("line"))),
+        REFUSED_CODE => match error.get("data") {
+            Some(data) if data.get("word").is_some() => match outcomes {
+                Some(false) => CallError::Invalid(
+                    "a refusal of protocol 23, 24 or 25 that is an outcome".into(),
+                ),
+                _ => match Outcome::deserialize(data) {
+                    Ok(outcome) => CallError::Refused(Box::new(outcome.from_program(kind))),
+                    Err(e) => CallError::Invalid(format!("a refusal that is no outcome: {e}")),
+                },
+            },
+            _ if outcomes == Some(true) => {
+                CallError::Invalid("a refusal of protocol 27 that is no outcome".into())
             }
-        }
+            data => CallError::Refused(Box::new(
+                Outcome::read_23(
+                    text(data.and_then(|data| data.get("refused"))),
+                    text(data.and_then(|data| data.get("line"))).map(str::to_owned),
+                )
+                .from_program(kind),
+            )),
+        },
         UNKNOWN_CODE => CallError::Unknown,
-        INVALID_CODE => CallError::Invalid(message),
+        INVALID_CODE => match error
+            .get("data")
+            .and_then(|data| wire::NoCommonProtocol::deserialize(data).ok())
+        {
+            Some(speaks) => CallError::NoCommonProtocol(speaks),
+            None => CallError::Invalid(message),
+        },
         code => CallError::Remote { code, message },
     })
 }
@@ -546,6 +621,67 @@ mod tests {
             }
         }
 
+        /// The capacity that it says.
+        fn capacity() -> wire::capacity::Capacity {
+            use wire::capacity::{
+                Account, AccountKind, Bucket, BucketModels, BucketState, Capacity, Identity, Model,
+                Reach, SignedIn, Window,
+            };
+            Capacity {
+                models: vec![Model {
+                    model: "pro".into(),
+                    label: Some("Gemini 3 Pro".into()),
+                    vendor: Some("google".into()),
+                    vendor_model: Some("gemini-3-pro".into()),
+                    levels: vec!["high".into()],
+                    runs: Vec::new(),
+                    cost: None,
+                    access: Some(wire::harness::Access::Maker),
+                    reach: Some(Reach::Unreached {
+                        why: "connection failed at http://127.0.0.1:8317".into(),
+                    }),
+                }],
+                identities: vec![
+                    Identity {
+                        vendor: "google".into(),
+                        account: Some(Account::of("google", "org-7", AccountKind::Org).unwrap()),
+                        signed_in: SignedIn::Yes,
+                        signed_in_at: Some(1_790_000_000_000),
+                        buckets: vec![
+                            Bucket {
+                                bucket: "google:pro".into(),
+                                models: BucketModels::Models(vec!["gemini-3-pro".into()]),
+                                state: BucketState::Low,
+                                windows: vec![Window {
+                                    id: "5h".into(),
+                                    left_pct: 12,
+                                    resets_at: Some(1_790_000_600_000),
+                                }],
+                                vendor_said: false,
+                                retry_at: None,
+                            },
+                            Bucket {
+                                bucket: "google:daily".into(),
+                                models: BucketModels::All,
+                                state: BucketState::Unknown,
+                                windows: Vec::new(),
+                                vendor_said: false,
+                                retry_at: None,
+                            },
+                        ],
+                    },
+                    Identity {
+                        vendor: "anthropic".into(),
+                        account: None,
+                        signed_in: SignedIn::Unknown,
+                        signed_in_at: None,
+                        buckets: Vec::new(),
+                    },
+                ],
+                watch: Vec::new(),
+            }
+        }
+
         /// The models that it says, at every pick: `runs` and `access` too
         /// ([`crate::serve`] drops what the pick has not).
         fn models() -> wire::harness::Models {
@@ -576,10 +712,9 @@ mod tests {
     impl crate::Program for Lister {
         fn initialize(
             &self,
-            params: &wire::InitializeParams,
+            _params: &wire::InitializeParams,
+            protocol: u32,
         ) -> Result<wire::Initialized, crate::Error> {
-            let protocol = crate::pick(&params.protocol)
-                .ok_or_else(|| crate::Error::invalid("no protocol this driver speaks"))?;
             self.changes.picked(protocol);
             Ok(wire::Initialized {
                 protocol,
@@ -630,6 +765,18 @@ mod tests {
                     hooks: Vec::new(),
                     bare: false,
                     bare_tools: false,
+                    preset: false,
+                    methods: [
+                        method::OUTCOME,
+                        method::SETUP_PLAN,
+                        method::SESSIONS_LIST,
+                        method::SESSIONS_LOCATE,
+                        method::MCP_LIST,
+                        method::CAPACITY,
+                    ]
+                    .into_iter()
+                    .map(|method| (method.to_owned(), 1))
+                    .collect(),
                 })),
                 machine: None,
                 settings: Vec::new(),
@@ -646,6 +793,18 @@ mod tests {
             if method == method::MODELS {
                 let _: wire::Empty = crate::params(params)?;
                 return crate::result(Self::models());
+            }
+            if method == method::CAPACITY {
+                let _: wire::Empty = crate::params(params)?;
+                return crate::result(Self::capacity());
+            }
+            if method == method::SESSIONS_LOCATE {
+                let asked: wire::harness::Locate = crate::params(params)?;
+                let word = match asked.external_id.as_str() {
+                    "gone" => crate::refusal::Word::Gone,
+                    _ => crate::refusal::Word::Unknown("cosmic-ray".into()),
+                };
+                return Err(crate::Error::refused(word, "no such conversation"));
             }
             if method == method::SESSIONS_LIST {
                 let asked: wire::harness::List = crate::params(params)?;
@@ -675,14 +834,12 @@ mod tests {
         }
     }
 
-    /// The runtime offers 3 and 4: a program on this crate picks 4 and answers `mcp/list`
+    /// The runtime offers 23, 24, 25 and 26: a program on this crate picks 26 and answers `mcp/list`
     /// with each server's name and its URL bare, or no URL where its host cannot be told
-    /// from a password. Offered 3 alone it picks 3, and the client never sends `mcp/list`
-    /// to it; offered neither, it is refused. Offered 10, it names each listing, and given
-    /// a listing's cursor it answers only what changed since: the whole listing read back
-    /// from that is the one it would give whole. Offered less, it lists whole and names
-    /// nothing. Its skill reads `listed` at every version: as `skill` from 17, as
-    /// `reads_skills: true` before.
+    /// from a password. Offered 23 alone it picks 23, and the client never sends `capacity`
+    /// to it; offered neither, it is refused. It names each listing, and given a listing's
+    /// cursor it answers only what changed since: the whole listing read back from that is
+    /// the one it would give whole. Its skill reads `listed` at every version.
     #[tokio::test]
     async fn a_program_answers_what_its_version_has_and_is_never_asked_what_it_has_not() {
         if std::env::var_os(PROGRAM).is_some() {
@@ -707,6 +864,7 @@ mod tests {
             .unwrap()
         };
         let offer = |protocol: Vec<u32>| wire::InitializeParams {
+            methods: (!protocol.iter().any(|v| *v < crate::METHODS)).then(method::spoken),
             protocol,
             runtime: wire::Runtime {
                 release: "7.0.0".into(),
@@ -724,8 +882,8 @@ mod tests {
             .initialize(&offer(crate::PROTOCOLS.to_vec()))
             .await
             .unwrap();
-        assert_eq!(initialized.protocol, 26);
-        assert_eq!(new.protocol(), Some(26));
+        assert_eq!(initialized.protocol, 27);
+        assert_eq!(new.protocol(), Some(27));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness
@@ -850,29 +1008,45 @@ mod tests {
         lists.shutdown().await.unwrap();
 
         let old = start().await;
-        let refused = old.initialize(&offer(vec![3, 24])).await;
-        assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
+        let initialized = old.initialize(&offer(vec![25])).await.unwrap();
+        assert_eq!(initialized.protocol, 25);
+        assert!(initialized.harness.as_ref().unwrap().methods.is_empty());
+        let asked = old.ask::<method::Capacity>(&wire::Empty {}).await;
+        assert!(matches!(asked, Err(CallError::Unknown)), "{asked:?}");
+        old.ask::<method::McpList>(&wire::harness::McpList { cwd: None })
+            .await
+            .unwrap();
         old.shutdown().await.unwrap();
 
         let none = start().await;
-        let refused = none.initialize(&offer(vec![2])).await;
-        assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
+        let refused = none.initialize(&offer(vec![3, 24])).await;
+        let Err(CallError::NoCommonProtocol(speaks)) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(speaks.protocols, crate::PROTOCOLS);
+        assert_eq!(none.protocol(), None);
         none.shutdown().await.unwrap();
     }
 
-    /// A driver is asked `quota` only if it picked 22 or newer. The client does not send it
-    /// to a pick of 21 or older, and the driver's own log shows that it never arrived. With
-    /// 22 it is answered, as the same shape in each direction: a state in snake case, a
-    /// field that is absent in place of `null`, and no field that the protocol does not name.
-    /// `models` says a model's `runs` only from 23 and its `access` only from 24: `serve`
-    /// drops each from an older pick, and the client reads one there as invalid.
+    /// A driver that picked 26 is asked `capacity`, never `models` or `quota`, and never a
+    /// method that it does not declare. One that picked 23, 24 or 25 is asked `models`, `quota`
+    /// and `host/status`, never `capacity`. The driver's own log shows what arrived. The
+    /// driver writes one `models` for every version: a model's `access` reaches the runtime at
+    /// 24, and `serve` leaves it out at 23, where the client reads it as invalid. `capacity`
+    /// is the same shape in each direction: states in snake case, `"all"` or a list of
+    /// models, an account that is `null` where unknown, the model's `access` kept. A refusal
+    /// is an outcome at 26, with an unknown word kept verbatim at layer `unknown`; at 23, 24
+    /// and 25 it is `{refused, line}`, with `gone` said as 23's `not-found`, and each reads back
+    /// as the same line.
     #[tokio::test]
-    async fn a_driver_says_and_is_asked_only_what_its_version_has() {
+    async fn a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape() {
+        use crate::refusal::{Layer, Word};
         if std::env::var_os(PROGRAM).is_some() {
             let served = crate::serve(|_notifier| Lister::default()).await;
             std::process::exit(i32::from(served.is_err()));
         }
         let offer = |protocol: Vec<u32>| wire::InitializeParams {
+            methods: (!protocol.iter().any(|v| *v < crate::METHODS)).then(method::spoken),
             protocol,
             runtime: wire::Runtime {
                 release: "7.0.0".into(),
@@ -883,16 +1057,18 @@ mod tests {
             config: "/home/a/.config/steery".into(),
             settings: Default::default(),
         };
-        let dir = std::env::temp_dir().join(format!("steery-sdk-quota-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("steery-sdk-capacity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let every = crate::result(Lister::models()).unwrap();
-        // Offered protocols 25 and 26: picks the newest offered; older offers below the floor are rejected.
-        assert_eq!(crate::pick(&[3, 21, 22, 23, 24]), None);
-        for (offered, picked) in [(crate::PROTOCOLS.to_vec(), 26), (vec![25], 25)] {
-            let sent = picked >= crate::QUOTA;
+        // Offered 27 alone, the runtime declares its methods too; 25 and 26 still speak `models`.
+        // Older offers below the floor (3-24) are rejected.
+        assert_eq!(crate::pick(crate::PROTOCOLS, &[3, 21, 22, 23, 24]), None);
+        for (offered, picked) in [(vec![27], 27), (vec![26], 26), (vec![25], 25)] {
+            let new = picked >= crate::CAPACITY;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
-            let this = "client::tests::a_driver_says_and_is_asked_only_what_its_version_has";
+            let this =
+                "client::tests::a_driver_is_asked_what_its_version_has_and_refuses_in_its_shape";
             let client = Client::spawn(
                 Path::new("env"),
                 &[
@@ -909,103 +1085,138 @@ mod tests {
             let initialized = client.initialize(&offer(offered)).await.unwrap();
             assert_eq!(initialized.protocol, picked);
 
-            let said = match picked {
-                24..=26 => json!({"models": [
-                    {"provider": "anthropic", "model": "opusplan", "thinking": [],
-                        "runs": ["opus", "sonnet"], "access": "maker"},
-                    {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
-                        "access": "third_party"},
-                    {"provider": "gateway", "model": "opus", "thinking": [],
-                        "access": "configured"},
-                ], "watch": []}),
-                23 => json!({"models": [
-                    {"provider": "anthropic", "model": "opusplan", "thinking": [],
-                        "runs": ["opus", "sonnet"]},
-                    {"provider": "copilot", "model": "claude-opus-4.5", "thinking": []},
-                    {"provider": "gateway", "model": "opus", "thinking": []},
-                ], "watch": []}),
-                _ => json!({"models": [
-                    {"provider": "anthropic", "model": "opusplan", "thinking": []},
-                    {"provider": "copilot", "model": "claude-opus-4.5", "thinking": []},
-                    {"provider": "gateway", "model": "opus", "thinking": []},
-                ], "watch": []}),
-            };
-            let raw = client
-                .call(method::MODELS, json!({}), Duration::from_secs(30))
-                .await
-                .unwrap();
-            assert_eq!(raw, said);
-            let models = client.ask::<method::Models>(&wire::Empty {}).await.unwrap();
-            assert_eq!(serde_json::to_value(models).unwrap(), said);
-            // What 24 says, said at an older pick: the client reads it as invalid.
-            let refused = match picked {
-                24..=26 => Ok(()),
-                23 => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
-                older => Err(format!(
-                    "`models` at protocol {older} has no field `/models/*/runs`"
-                )),
-            };
-            assert_eq!(wire::check_said(picked, method::MODELS, &every), refused);
-
-            let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
-            let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
-            if sent {
-                assert_eq!(quota.unwrap(), Lister::quota());
-                // The Lister has no `host/status`: it is sent, and it is not found.
-                assert!(
-                    matches!(host_status, Err(CallError::Unknown)),
-                    "{host_status:?}"
-                );
+            let capacity = client.ask::<method::Capacity>(&wire::Empty {}).await;
+            if !new {
+                let said = match picked {
+                    24..=26 => json!({"models": [
+                        {"provider": "anthropic", "model": "opusplan", "thinking": [],
+                            "runs": ["opus", "sonnet"], "access": "maker"},
+                        {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
+                            "access": "third_party"},
+                        {"provider": "gateway", "model": "opus", "thinking": [],
+                            "access": "configured"},
+                    ], "watch": []}),
+                    _ => json!({"models": [
+                        {"provider": "anthropic", "model": "opusplan", "thinking": [],
+                            "runs": ["opus", "sonnet"]},
+                        {"provider": "copilot", "model": "claude-opus-4.5", "thinking": []},
+                        {"provider": "gateway", "model": "opus", "thinking": []},
+                    ], "watch": []}),
+                };
                 let raw = client
-                    .call(method::QUOTA, json!({}), Duration::from_secs(30))
+                    .call(method::MODELS, json!({}), Duration::from_secs(30))
                     .await
                     .unwrap();
+                assert_eq!(raw, said);
+                let models = client.ask::<method::Models>(&wire::Empty {}).await.unwrap();
+                assert_eq!(serde_json::to_value(models).unwrap(), said);
+                // What 24 says, said at 23: the client reads it as invalid.
+                let refused = match picked {
+                    24..=26 => Ok(()),
+                    _ => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
+                };
+                assert_eq!(wire::check_said(picked, method::MODELS, &every), refused);
+            }
+            let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
+            let models = client.ask::<method::Models>(&wire::Empty {}).await;
+            let host_status = client.ask::<method::HostStatus>(&wire::Empty {}).await;
+            // The Lister has no `host/status`: at 23, 24 and 25 it is sent and not found; at 26 it
+            // is not declared, so it is not sent.
+            assert!(
+                matches!(host_status, Err(CallError::Unknown)),
+                "{host_status:?}"
+            );
+            let gone = client
+                .ask::<method::SessionsLocate>(&wire::harness::Locate {
+                    external_id: "gone".into(),
+                })
+                .await;
+            let odd = client
+                .ask::<method::SessionsLocate>(&wire::harness::Locate {
+                    external_id: "x".into(),
+                })
+                .await;
+            let Err(CallError::Refused(gone)) = gone else {
+                panic!("{gone:?}");
+            };
+            let Err(CallError::Refused(odd)) = odd else {
+                panic!("{odd:?}");
+            };
+            assert_eq!(gone.evidence.line, "no such conversation");
+            // A word that the reader does not know stays verbatim at 26; at 23, 24 and 25 it goes
+            // out as the method's catch-all.
+            let odd_word = if picked >= crate::OUTCOMES {
+                Word::Unknown("cosmic-ray".into())
+            } else {
+                Word::Refused
+            };
+            assert_eq!(odd.word, odd_word);
+            assert_eq!(odd.layer, Layer::Unknown);
+            assert_eq!(client.agreed(method::SESSIONS_READ).is_some(), !new);
+            if new {
+                assert_eq!(capacity.unwrap(), Lister::capacity());
+                assert!(matches!(quota, Err(CallError::Unknown)), "{quota:?}");
+                assert!(matches!(models, Err(CallError::Unknown)), "{models:?}");
+                assert_eq!((&gone.word, gone.layer), (&Word::Gone, Layer::Session));
+                let raw = client
+                    .call(method::CAPACITY, json!({}), Duration::from_secs(30))
+                    .await
+                    .unwrap();
+                let hash = wire::capacity::Account::of(
+                    "google",
+                    "org-7",
+                    wire::capacity::AccountKind::Org,
+                )
+                .unwrap()
+                .hash;
                 assert_eq!(
                     raw,
-                    json!({"groups": [
-                        {
-                            "group": "gemini",
-                            "models": ["gemini-3-pro"],
-                            "account": "ab".repeat(32),
-                            "state": "low",
-                            "windows": [
-                                {"id": "5h", "left_pct": 12, "resets_at": 1_790_000_000_000_u64},
-                                {"id": "weekly", "left_pct": 64},
-                            ],
-                        },
-                        {
-                            "group": "3p",
-                            "models": ["claude-opus"],
-                            "state": "exhausted",
-                            "windows": [],
-                            "retry_at": 1_790_000_600_000_u64,
-                        },
-                        {"group": "local", "models": [], "state": "signed_out", "windows": []},
-                    ]})
+                    json!({
+                        "models": [{"model": "pro", "label": "Gemini 3 Pro", "vendor": "google",
+                                    "vendor_model": "gemini-3-pro", "levels": ["high"],
+                                    "access": "maker",
+                                    "reach": {"unreached": {
+                                        "why": "connection failed at http://127.0.0.1:8317"}}}],
+                        "identities": [
+                            {
+                                "vendor": "google",
+                                "account": {"hash": hash, "kind": "org"},
+                                "signed_in": "yes",
+                                "signed_in_at": 1_790_000_000_000_u64,
+                                "buckets": [
+                                    {"bucket": "google:pro", "models": ["gemini-3-pro"],
+                                     "state": "low",
+                                     "windows": [{"id": "5h", "left_pct": 12,
+                                                  "resets_at": 1_790_000_600_000_u64}]},
+                                    {"bucket": "google:daily", "models": "all",
+                                     "state": "unknown", "windows": []},
+                                ],
+                            },
+                            {"vendor": "anthropic", "account": null, "signed_in": "unknown",
+                             "buckets": []},
+                        ],
+                        "watch": [],
+                    })
                 );
-                for bad in [json!({"all": true}), json!({"groups": []})] {
+                for bad in [json!({"all": true}), json!({"models": []})] {
                     let refused = client
-                        .call(method::QUOTA, bad, Duration::from_secs(30))
+                        .call(method::CAPACITY, bad, Duration::from_secs(30))
                         .await;
                     assert!(matches!(refused, Err(CallError::Invalid(_))), "{refused:?}");
                 }
             } else {
-                assert!(matches!(quota, Err(CallError::Unknown)), "{quota:?}");
-                assert!(
-                    matches!(host_status, Err(CallError::Unknown)),
-                    "{host_status:?}"
-                );
+                assert!(matches!(capacity, Err(CallError::Unknown)), "{capacity:?}");
+                assert_eq!(quota.unwrap(), Lister::quota());
+                assert!(models.is_ok(), "{models:?}");
+                assert_eq!((&gone.word, gone.layer), (&Word::NotFound, Layer::Session));
             }
-            // A request that this version has is sent: the log is read.
-            client
-                .ask::<method::SessionsList>(&wire::harness::List::default())
-                .await
-                .unwrap();
             client.shutdown().await.unwrap();
             let seen = std::fs::read_to_string(&log).unwrap();
-            assert!(seen.contains("asked sessions/list"), "{seen}");
-            assert_eq!(seen.contains("asked quota"), sent, "{seen}");
-            assert_eq!(seen.contains("asked host/status"), sent, "{seen}");
+            assert!(seen.contains("asked sessions/locate"), "{seen}");
+            assert_eq!(seen.contains("asked capacity"), new, "{seen}");
+            assert_eq!(seen.contains("asked quota"), !new, "{seen}");
+            assert_eq!(seen.contains("asked models"), !new, "{seen}");
+            assert_eq!(seen.contains("asked host/status"), !new, "{seen}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

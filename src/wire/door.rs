@@ -356,7 +356,12 @@ pub enum Ask {
     Force { id: String, say: String },
     /// Forget everything before a cut, and keep `summary` in its place. The copy answers with
     /// [`DoorCompacted`].
-    Compact { id: String, before: u64, summary: String, least: u64 },
+    Compact {
+        id: String,
+        before: u64,
+        summary: String,
+        least: u64,
+    },
 }
 
 /// When door words go in.

@@ -1,6 +1,7 @@
 //! Every shape the protocol carries (PROTOCOL.md §3–§6). Times are milliseconds since 1970.
 //! Every object rejects a field it does not define (§2).
 
+pub mod capacity;
 pub mod door;
 pub mod harness;
 pub mod host;
@@ -28,6 +29,23 @@ pub struct InitializeParams {
     /// The values the person gave for the settings the program declared, and nothing else.
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
+    /// Each method, and `outcome`, with the newest version of it that the runtime speaks
+    /// (version 26, [`crate::method::spoken`]). The runtime sends it only where it offers no
+    /// version below 26: a program of 23, 24 or 25 refuses a field that it does not know. Absent:
+    /// the runtime speaks version 1 of each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub methods: Option<BTreeMap<String, u32>>,
+}
+
+/// The `data` of the one answer to an `initialize` whose `protocol` shares no version with
+/// the program: a JSON-RPC error with code `-32602` ([`crate::INVALID_CODE`]), which
+/// [`crate::serve`] writes before the program's own `initialize` runs (PROTOCOL.md §3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct NoCommonProtocol {
+    /// Every protocol version that the program speaks, oldest first.
+    pub protocols: Vec<u32>,
 }
 
 /// The runtime a program runs under.
@@ -75,12 +93,15 @@ impl Initialized {
     /// 4. A driver names `live` exactly when it has a door.
     /// 5. A driver names its executables.
     /// 6. The hook events of a driver are unique.
+    /// 7. A driver that picked [`crate::METHODS`] or newer declares only methods of a driver
+    ///    and `outcome`, each at version 1 or newer, and every one that
+    ///    [`HarnessInfo::required`] names.
     ///
     /// The error is the first broken rule, in one line. The id checks itself ([`ProgramId`]).
     pub fn check(&self) -> Result<(), String> {
         self.program.check()?;
         match (self.program.kind, &self.harness, &self.machine) {
-            (Kind::Harness, Some(harness), None) => harness.check(),
+            (Kind::Harness, Some(harness), None) => harness.check(self.protocol),
             (Kind::Machine, None, Some(machine)) => machine.check(),
             (Kind::Harness, _, _) => Err("a driver must answer `harness`, not `machine`".into()),
             (Kind::Machine, _, _) => Err("an adapter must answer `machine`, not `harness`".into()),
@@ -90,22 +111,24 @@ impl Initialized {
     /// The answer as the runtime of its `protocol` reads it. Before version 17
     /// ([`crate::WORDS`]), a harness says `reads_skills: bool` in place of `skill`: true for
     /// a skill that the harness itself reads (`listed`, `prompt`). Before version 21
-    /// ([`crate::TASTE`]), a harness says no `taste`.
+    /// ([`crate::TASTE`]), a harness says no `taste`. Before version 26 ([`crate::METHODS`]),
+    /// it says no `methods` and no `preset`.
     pub fn said(&self) -> Result<serde_json::Value, serde_json::Error> {
         let mut said = serde_json::to_value(self)?;
-        if self.protocol < crate::BARE_TOOLS
-            && let Some(harness) = said
-                .get_mut("harness")
-                .and_then(serde_json::Value::as_object_mut)
+        if let Some(harness) = said
+            .get_mut("harness")
+            .and_then(serde_json::Value::as_object_mut)
         {
-            harness.remove("bare_tools");
-        }
-        if self.protocol < crate::TASTE
-            && let Some(harness) = said
-                .get_mut("harness")
-                .and_then(serde_json::Value::as_object_mut)
-        {
-            harness.remove("taste");
+            if self.protocol < crate::TASTE {
+                harness.remove("taste");
+            }
+            if self.protocol < crate::BARE_TOOLS {
+                harness.remove("bare_tools");
+            }
+            if self.protocol < crate::METHODS {
+                harness.remove("methods");
+                harness.remove("preset");
+            }
         }
         if self.protocol < crate::WORDS
             && let Some(harness) = &self.harness
@@ -195,7 +218,7 @@ impl HarnessInfo {
     /// The longest `taste`, in characters.
     pub const TASTE_MAX: usize = 2000;
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self, protocol: u32) -> Result<(), String> {
         let mut named = self.levels.clone();
         named.sort();
         named.dedup();
@@ -214,6 +237,9 @@ impl HarnessInfo {
         if self.identity.executables.iter().all(String::is_empty) {
             return Err("the driver names no executable".into());
         }
+        if protocol >= crate::METHODS {
+            self.check_methods()?;
+        }
         if let Some(taste) = &self.taste
             && (taste.trim().is_empty() || taste.chars().count() > Self::TASTE_MAX)
         {
@@ -225,9 +251,70 @@ impl HarnessInfo {
         let mut events: Vec<&str> = self.hooks.iter().map(|hook| hook.event.as_str()).collect();
         events.sort_unstable();
         if let Some(twice) = events.windows(2).find(|pair| pair[0] == pair[1]) {
-            return Err(format!("the driver names the hook event `{}` twice", twice[0]));
+            return Err(format!(
+                "the driver names the hook event `{}` twice",
+                twice[0]
+            ));
         }
         Ok(())
+    }
+
+    /// Each method that every driver of these levels and door answers at 26, and `outcome`:
+    /// `setup/plan`, `sessions/list`, `sessions/locate`; with `drive`, `held`, `idle`,
+    /// `capacity`, `start`, `turn/read`, and `stop` unless the door is the plugin's; with a door
+    /// of the harness's own, `say` and `pick`.
+    pub fn required(&self) -> Vec<&'static str> {
+        use crate::method;
+        let mut required = vec![
+            method::OUTCOME,
+            method::SETUP_PLAN,
+            method::SESSIONS_LIST,
+            method::SESSIONS_LOCATE,
+        ];
+        let plugin = self.facts.door == Some(harness::LiveDoor::Plugin);
+        if self.levels.contains(&Level::Drive) {
+            required.extend([
+                method::HELD,
+                method::IDLE,
+                method::CAPACITY,
+                method::START,
+                method::TURN_READ,
+            ]);
+            if !plugin {
+                required.push(method::STOP);
+            }
+        }
+        if self.facts.door.is_some() && !plugin {
+            required.extend([method::SAY, method::PICK]);
+        }
+        required
+    }
+
+    /// The rules of `methods` at 26: each name is a method of a driver ([`crate::method::DRIVER`])
+    /// or `outcome`, at version 1 or newer, and every method that [`Self::required`] names is
+    /// there.
+    fn check_methods(&self) -> Result<(), String> {
+        use crate::method;
+        for (name, version) in &self.methods {
+            if name != method::OUTCOME && !method::DRIVER.contains(&name.as_str()) {
+                return Err(format!(
+                    "the driver declares `{name}`, which no driver of protocol 27 answers"
+                ));
+            }
+            if *version == 0 {
+                return Err(format!("the driver declares `{name}` at version 0"));
+            }
+        }
+        match self
+            .required()
+            .into_iter()
+            .find(|name| !self.methods.contains_key(*name))
+        {
+            Some(missing) => Err(format!(
+                "the driver does not declare `{missing}`, which every driver of its levels answers"
+            )),
+            None => Ok(()),
+        }
     }
 }
 
@@ -445,6 +532,19 @@ pub struct HarnessInfo {
     /// ([`Initialized::said`] drops it).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bare_tools: bool,
+    /// The driver passes `start`'s `session_key` to its harness as the id of a new
+    /// conversation, so `named` is that key (version 27, [`crate::METHODS`]). False: the
+    /// harness names its own, and the runtime maps the turn to its backing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preset: bool,
+    /// Each method that the driver answers, and `outcome` (the shape of an outcome), with the
+    /// newest version of each that the driver speaks (version 27, [`crate::METHODS`]):
+    /// `{"capacity": 1, "outcome": 1}`. The version that the two sides use is the lower of the
+    /// two that they declare ([`crate::method::agreed`]); each side sends only the fields of
+    /// that version. The runtime sends only these methods. Every method of protocol 27 is at
+    /// version 1. Empty from a driver that picked an older protocol.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub methods: BTreeMap<String, u32>,
 }
 
 /// Who writes the lines of a session: the record of what the session does (§3.1).
@@ -774,36 +874,110 @@ pub struct Setting {
 #[serde(deny_unknown_fields)]
 pub struct Empty {}
 
-/// Each field that a version added, as `(method, pointer, since)`: the params, result or
-/// notification of `method` has the field at `pointer` from version `since` on. In a pointer,
-/// `*` stands for each element of an array. Each shape is one Rust type for every version;
-/// this table says which version has which field.
-const VERSIONED: &[(&str, &str, u32)] = &[
-    (crate::method::MODELS, "/models/*/runs", crate::MODEL_RUNS),
+/// Each field that versions have, as `(method, pointer, since, until)`: the params, result or
+/// notification of `method` has the field at `pointer` from version `since` on, and no longer
+/// from version `until` on (`u32::MAX`: no version removed it; `0` for `since`: every version
+/// before `until` has it). In a pointer, `*` stands for each element of an array. Each shape
+/// is one Rust type for every version; this table says which version has which field.
+const VERSIONED: &[(&str, &str, u32, u32)] = &[
+    (
+        crate::method::MODELS,
+        "/models/*/runs",
+        crate::MODEL_RUNS,
+        u32::MAX,
+    ),
     (
         crate::method::MODELS,
         "/models/*/access",
         crate::MODEL_ACCESS,
+        u32::MAX,
+    ),
+    (
+        crate::method::START,
+        "/session_key",
+        crate::METHODS,
+        u32::MAX,
+    ),
+    (crate::method::TURN_READ, "/stage", crate::METHODS, u32::MAX),
+    (crate::method::TURN_READ, "/retry", crate::METHODS, u32::MAX),
+    (
+        crate::method::TURN_READ,
+        "/outcome",
+        crate::OUTCOMES,
+        u32::MAX,
+    ),
+    (
+        crate::method::TURN_READ,
+        "/ended/outcome",
+        crate::OUTCOMES,
+        u32::MAX,
+    ),
+    (
+        crate::method::TURN_READ,
+        "/ended/account",
+        crate::CAPACITY,
+        u32::MAX,
+    ),
+    (
+        crate::method::TURN_READ,
+        "/ended/vendor_model",
+        crate::CAPACITY,
+        u32::MAX,
+    ),
+    (crate::method::TURN_READ, "/refused", 0, crate::OUTCOMES),
+    (crate::method::TURN_READ, "/ended/error", 0, crate::OUTCOMES),
+    (
+        crate::method::IDLE,
+        "/sample/account",
+        crate::CAPACITY,
+        u32::MAX,
+    ),
+    (
+        crate::method::IDLE,
+        "/sample/vendor_model",
+        crate::CAPACITY,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/account",
+        crate::CAPACITY,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/vendor_model",
+        crate::CAPACITY,
+        u32::MAX,
     ),
     (
         crate::method::SESSION_CHANGED,
         "/state/statuses",
         crate::PROGRAM_STATUS,
+        u32::MAX,
     ),
-    (crate::method::START, "/bare/tools", crate::BARE_TOOLS),
+    (
+        crate::method::START,
+        "/bare/tools",
+        crate::BARE_TOOLS,
+        u32::MAX,
+    ),
 ];
 
 /// The fields of `method`'s shape that `protocol` does not have.
 fn not_in(protocol: u32, method: &str) -> impl Iterator<Item = &'static str> {
     VERSIONED
         .iter()
-        .filter(move |(name, _, since)| *name == method && protocol < *since)
-        .map(|(_, pointer, _)| *pointer)
+        .filter(move |(name, _, since, until)| {
+            *name == method && (protocol < *since || protocol >= *until)
+        })
+        .map(|(_, pointer, ..)| *pointer)
 }
 
 /// Writes `value`, the params, result or notification of `method`, as a side that `protocol`
-/// was picked with says it: without the fields that a newer version adds. [`crate::serve`]
-/// and [`crate::client::Client`] call it on what they send, so a program builds one shape for
+/// was picked with says it: without the fields that the version has not (26's for 23, 24 and 25,
+/// a model's `access` for 23, `turn/read`'s `refused` for 26). [`crate::serve`] and
+/// [`crate::client::Client`] call it on what they send, so a program builds one shape for
 /// every version.
 pub fn said_in(protocol: u32, method: &str, value: &mut serde_json::Value) {
     for pointer in not_in(protocol, method) {
@@ -812,8 +986,8 @@ pub fn said_in(protocol: u32, method: &str, value: &mut serde_json::Value) {
 }
 
 /// Checks `value`, the params, result or notification of `method` that a side picked with
-/// `protocol` sent: the error names a field that `protocol` does not have (`models`'
-/// `/models/*/access` at 23).
+/// `protocol` sent: the error names a field that `protocol` does not have (`turn/read`'s
+/// `refused` at 26, `start`'s `session_key` at 23, 24 and 25, `models`' `/models/*/access` at 23).
 pub fn check_said(protocol: u32, method: &str, value: &serde_json::Value) -> Result<(), String> {
     match not_in(protocol, method).find(|pointer| has(value, &pointer[1..])) {
         Some(pointer) => Err(format!(
@@ -1067,6 +1241,8 @@ mod tests {
                 hooks: Vec::new(),
                 bare: true,
                 bare_tools: true,
+                preset: false,
+                methods: BTreeMap::new(),
             })),
             machine: None,
             settings: Vec::new(),

@@ -782,31 +782,27 @@ fn b64_decode(input: &str) -> Option<Vec<u8>> {
         return Some(Vec::new());
     }
     let bytes = input.as_bytes();
-    let trimmed = match bytes.iter().rposition(|&b| b != b'=') {
-        Some(last) => {
-            let pad = bytes.len() - 1 - last;
-            if pad > 2 || (pad > 0 && !bytes.len().is_multiple_of(4)) {
-                return None;
-            }
-            &bytes[..=last]
-        }
-        None => return None,
-    };
+    let last = bytes.iter().rposition(|&b| b != b'=')?;
+    let pad = bytes.len() - 1 - last;
+    if pad > 2 || (pad > 0 && !bytes.len().is_multiple_of(4)) {
+        return None;
+    }
+    let trimmed = &bytes[..=last];
     if trimmed.len() % 4 == 1 {
         return None;
     }
     let mut out = Vec::with_capacity((trimmed.len() * 3) / 4);
-    let mut chunks = trimmed.chunks_exact(4);
-    for chunk in &mut chunks {
-        let a = b64_val(chunk[0])?;
-        let b = b64_val(chunk[1])?;
-        let c = b64_val(chunk[2])?;
-        let d = b64_val(chunk[3])?;
+    let (chunks, remainder) = trimmed.as_chunks::<4>();
+    for &[a, b, c, d] in chunks {
+        let a = b64_val(a)?;
+        let b = b64_val(b)?;
+        let c = b64_val(c)?;
+        let d = b64_val(d)?;
         out.push((a << 2) | (b >> 4));
         out.push((b << 4) | (c >> 2));
         out.push((c << 6) | d);
     }
-    match chunks.remainder() {
+    match remainder {
         [] => {}
         [c0, c1] => {
             let a = b64_val(*c0)?;
@@ -845,15 +841,15 @@ fn b64_val(b: u8) -> Option<u8> {
 fn b64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    let mut chunks = input.chunks_exact(3);
-    for chunk in &mut chunks {
-        let n = ((chunk[0] as u32) << 16) | ((chunk[1] as u32) << 8) | (chunk[2] as u32);
+    let (chunks, remainder) = input.as_chunks::<3>();
+    for &[a, b, c] in chunks {
+        let n = ((a as u32) << 16) | ((b as u32) << 8) | (c as u32);
         out.push(TABLE[((n >> 18) & 63) as usize] as char);
         out.push(TABLE[((n >> 12) & 63) as usize] as char);
         out.push(TABLE[((n >> 6) & 63) as usize] as char);
         out.push(TABLE[(n & 63) as usize] as char);
     }
-    match chunks.remainder() {
+    match remainder {
         [a] => {
             let n = (*a as u32) << 16;
             out.push(TABLE[((n >> 18) & 63) as usize] as char);
@@ -926,10 +922,7 @@ mod tests {
             Err(ParseError::InvalidText("msg"))
         );
         // Unknown state must discard whole report.
-        assert_eq!(
-            parse_body(b"state=paused"),
-            Err(ParseError::UnknownState)
-        );
+        assert_eq!(parse_body(b"state=paused"), Err(ParseError::UnknownState));
         // Key > 16 bytes discards whole report even if unknown.
         assert_eq!(
             parse_body(b"state=working:seventeenletterky=1"),
@@ -1007,7 +1000,12 @@ mod tests {
             store.apply(parse_body(body.as_bytes()).unwrap(), 1000 + i);
         }
         assert_eq!(store.len(), MAX_RECORDS);
-        assert!(store.records().iter().all(|r| r.id.as_deref() != Some("job1")));
+        assert!(
+            store
+                .records()
+                .iter()
+                .all(|r| r.id.as_deref() != Some("job1"))
+        );
     }
 
     #[test]

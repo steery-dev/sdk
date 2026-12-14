@@ -6,6 +6,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::capacity::Account;
+use crate::refusal::Outcome;
+
 // ---------------------------------------------------------------------------------------
 // Hooks, as `initialize` declares them (§3.1)
 
@@ -1334,13 +1337,21 @@ pub struct Sample {
     /// The harness's own line, where it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The account that it runs on, where the harness names it (version 26,
+    /// [`crate::CAPACITY`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<Account>,
+    /// The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_model: Option<String>,
     /// Nobody is in the conversation at all.
     pub vacant: bool,
     /// This sample is true only if no process holds the conversation.
     pub if_unheld: bool,
 }
 
-/// `models`: the models that the harness runs here. Its parameters are [`super::Empty`].
+/// `models`: the models that the harness runs here (protocols 23, 24 and 25 only: 26 says
+/// [`super::capacity::Capacity`]). Its parameters are [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -1417,18 +1428,19 @@ pub enum Access {
     /// for Claude, OpenAI's for GPT, Google's for Gemini. Google Vertex AI and Antigravity
     /// are Google's own services, so they are this for a model that Google made.
     Maker,
-    /// An endpoint that the person named themselves in the harness's own configuration,
-    /// which is no service of another company: their own gateway, a local proxy.
+    /// An endpoint that the person named themselves in the harness's own configuration: their
+    /// own gateway, or a local proxy. It is no service of another company.
     Configured,
-    /// A service of another company that resells or routes the model: GitHub Copilot,
-    /// Cursor, OpenRouter, Amazon Bedrock, Microsoft Azure, and Google Vertex AI or
-    /// Antigravity for a model that Google did not make. Such a service at an address that
-    /// the person configured is still this.
+    /// A service of another company that resells or routes the model. Examples are GitHub
+    /// Copilot, Cursor, OpenRouter, Amazon Bedrock and Microsoft Azure. Google Vertex AI and
+    /// Antigravity are this for a model that Google did not make. Such a service at an
+    /// address that the person configured is still this.
     ThirdParty,
 }
 
-/// `quota`: what the accounts of the harness have left (version 22, [`crate::QUOTA`]). Its
-/// parameters are [`super::Empty`].
+/// `quota`: what the accounts of the harness have left (versions 22 to 24,
+/// [`crate::QUOTA`]: 26 says [`super::capacity::Capacity`]). Its parameters are
+/// [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -1604,6 +1616,13 @@ pub struct Start {
     /// always does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bare: Option<Bare>,
+    /// The idempotency key of the backing that this turn starts (version 26,
+    /// [`crate::METHODS`]): a uuid. A second `start` with the same key finds the conversation
+    /// that the first one made. A driver that says `HarnessInfo.preset` gives it to the
+    /// harness as the id of a new conversation. The runtime sends it to every driver that
+    /// picked 26.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_key: Option<String>,
 }
 
 /// Which tools a bare conversation keeps (version 26, [`crate::BARE_TOOLS`]).
@@ -1718,9 +1737,26 @@ pub struct TurnLine {
     /// How the turn ends, unless a later line says otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
-    /// The refusal word that a line of standard error means.
+    /// The refusal word that a line of standard error means (protocols 23, 24 and 25 only: 26
+    /// says `outcome`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// How far the launch got, where this line shows a step (version 26, [`crate::METHODS`]).
+    /// Each stage renews the lease of the backing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+    /// What this line says went wrong, typed once by the driver (version 26,
+    /// [`crate::OUTCOMES`]).
+    #[serde(
+        default,
+        deserialize_with = "crate::refusal::driver_outcome",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub outcome: Option<Outcome>,
+    /// The harness waits to try a failed request again: the try that failed, as the harness
+    /// gave it (version 26, [`crate::METHODS`]). A [`LiveState`]'s `retry` says the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<LiveRetry>,
     /// The events of the named conversation that this line gives. Each has the id that
     /// `sessions/read` gives the same fact.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1730,6 +1766,25 @@ pub struct TurnLine {
     pub title: Option<String>,
 }
 
+/// A step of a launch, as a turn's lines show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Stage {
+    /// The process runs.
+    Spawned,
+    /// The harness signs in to its account.
+    Authenticating,
+    /// The harness listed its models or conversations.
+    Listed,
+    /// The harness named the conversation.
+    Named,
+    /// The harness took the words.
+    Took,
+    /// The harness waits on something before it goes on, which `why` says in one line.
+    Waiting { why: String },
+}
+
 /// How a turn ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1737,9 +1792,26 @@ pub struct TurnLine {
 pub struct Ended {
     /// The state.
     pub state: TurnState,
-    /// The harness's own line.
+    /// The harness's own line (protocols 23, 24 and 25 only: 26 says it in
+    /// `outcome.evidence.line`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why it failed or was interrupted, from the harness's end state (version 26,
+    /// [`crate::OUTCOMES`]). Absent where it finished.
+    #[serde(
+        default,
+        deserialize_with = "crate::refusal::driver_outcome",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub outcome: Option<Outcome>,
+    /// The account that the turn ran on, where the harness names it (version 26,
+    /// [`crate::CAPACITY`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<Account>,
+    /// The vendor's own id of the model that the turn ran on (version 26,
+    /// [`crate::CAPACITY`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_model: Option<String>,
 }
 
 /// `stop`: the harness's own way to end a turn. The runtime's signals come after it.
@@ -2067,6 +2139,13 @@ pub struct LiveState {
     /// The thinking level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
+    /// The account that it runs on, where the harness names it (version 26,
+    /// [`crate::CAPACITY`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<Account>,
+    /// The vendor's own id of `model` (version 26, [`crate::CAPACITY`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_model: Option<String>,
     /// The share of its context window left, 0 to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_left: Option<f64>,

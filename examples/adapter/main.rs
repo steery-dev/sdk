@@ -13,8 +13,9 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use serde_json::Value;
+use steery_sdk::refusal::{Layer, Outcome, Word};
 use steery_sdk::wire::{self, hosts};
-use steery_sdk::{Error, Program, method, params, refusal, result};
+use steery_sdk::{Error, Program, method, params, result};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::io::Result<()> {
@@ -28,9 +29,11 @@ struct Example {
 }
 
 impl Program for Example {
-    fn initialize(&self, params: &wire::InitializeParams) -> Result<wire::Initialized, Error> {
-        let protocol = steery_sdk::pick(&params.protocol)
-            .ok_or_else(|| Error::invalid("this adapter speaks protocols 3, 4, 5 and 6"))?;
+    fn initialize(
+        &self,
+        params: &wire::InitializeParams,
+        protocol: u32,
+    ) -> Result<wire::Initialized, Error> {
         let _ = self.root.set(params.home.join(".example-hosts"));
         Ok(wire::Initialized {
             protocol,
@@ -138,10 +141,11 @@ impl Example {
         if folder.is_dir() {
             Ok(folder)
         } else {
-            Err(Error::refused(
-                refusal::NOT_FOUND,
-                format!("no host {id}"),
-            ))
+            // The host is the place that the work runs in: a missing one is the machine's.
+            Err(Error::outcome(Outcome {
+                layer: Layer::Machine,
+                ..Outcome::new(Word::NoPlace, format!("no host {id}"))
+            }))
         }
     }
 
@@ -180,7 +184,11 @@ impl Example {
     }
 }
 
-/// A file operation that failed, as the refusal a vendor's failure is.
+/// A file operation that failed, as the refusal a vendor's failure is: the vendor cannot do it
+/// now.
 fn failed(error: impl std::fmt::Display) -> Error {
-    Error::refused(refusal::REFUSED, error.to_string())
+    Error::outcome(Outcome {
+        layer: Layer::Machine,
+        ..Outcome::new(Word::Unavailable, error.to_string())
+    })
 }

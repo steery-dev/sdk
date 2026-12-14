@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::refusal;
-use crate::wire::{self, harness, host, hosts, process};
+use crate::wire::{self, capacity, harness, host, hosts, process};
 
 /// A request of the protocol.
 pub trait Method {
@@ -18,13 +18,17 @@ pub trait Method {
     /// How long the runtime waits for the answer (PROTOCOL.md §9). For `host/call`, this is
     /// the time that it adds to the bound of the method that it carries ([`carried`]).
     const BOUND: Duration;
-    /// The refusal words that the request can answer with (PROTOCOL.md §4–§6, §8). A refusal
-    /// with one of these words is an answer that the protocol allows for this request. Any
-    /// other refusal is a fault of the program.
+    /// The refusal words that the request can answer with under protocols 23, 24 and 25
+    /// (PROTOCOL.md §4–§6, §8). A refusal with one of these words is an answer that 23, 24 and 25
+    /// allow for this request. Any other refusal is a fault of the program. From 26 on, every
+    /// request can refuse with any word of [`refusal::ALL`].
     const REFUSES: &'static [&'static str];
     /// The first protocol version that has the request (PROTOCOL.md §10). A runtime sends it
     /// only to a program that picked this version or a newer one.
     const SINCE: u32 = 3;
+    /// The first protocol version that no longer has the request. A runtime sends it only to
+    /// a program that picked an older version.
+    const UNTIL: u32 = u32::MAX;
     /// The parameters.
     type Params: Serialize + DeserializeOwned;
     /// The result.
@@ -37,12 +41,13 @@ const fn seconds(seconds: u64) -> Duration {
 
 /// Each request, as one row: the const of its name, its marker, its parameters, result,
 /// bound and refusal words. A request newer than version 3 also has the version that added
-/// it. The macro also makes [`bound`], which reads the same rows by name.
+/// it, and a request that a version removed has that version. The macro also makes
+/// [`bound`], which reads the same rows by name.
 macro_rules! requests {
     ($(
         $(#[$doc:meta])*
         $marker:ident, $name:ident = $value:literal: $params:ty => $result:ty, $bound:expr,
-            [$($refuses:ident),*] $(since $since:literal)?;
+            [$($refuses:ident),*] $(since $since:literal)? $(until $until:literal)?;
     )*) => {
         $(pub const $name: &str = $value;)*
 
@@ -55,6 +60,7 @@ macro_rules! requests {
                 const BOUND: Duration = $bound;
                 const REFUSES: &'static [&'static str] = &[$(refusal::$refuses),*];
                 $(const SINCE: u32 = $since;)?
+                $(const UNTIL: u32 = $until;)?
                 type Params = $params;
                 type Result = $result;
             }
@@ -65,6 +71,15 @@ macro_rules! requests {
         pub fn bound(name: &str) -> Option<Duration> {
             match name {
                 $($value => Some($bound),)*
+                _ => None,
+            }
+        }
+
+        /// The refusal words of 23, 24 and 25 of the request named `name` ([`Method::REFUSES`]).
+        /// `None` for a name that is not a request of the protocol.
+        pub fn refuses(name: &str) -> Option<&'static [&'static str]> {
+            match name {
+                $($value => Some(<$marker as Method>::REFUSES),)*
                 _ => None,
             }
         }
@@ -104,10 +119,14 @@ requests! {
     Held, HELD = "held": harness::Held => harness::HeldBy, seconds(10), [];
     /// What the driver can prove about a conversation now (§4.2).
     Idle, IDLE = "idle": harness::Held => harness::Sampled, seconds(20), [];
-    /// The models that the harness runs on this machine (§4.2).
-    Models, MODELS = "models": wire::Empty => harness::Models, seconds(30), [NO_BINARY, REFUSED];
-    /// What the accounts of the harness have left (§4.2).
-    Quota, QUOTA = "quota": wire::Empty => harness::Quota, seconds(30), [NO_BINARY, REFUSED] since 22;
+    /// The models that the harness runs on this machine (§4.2). Protocol 27 asks `capacity`.
+    Models, MODELS = "models": wire::Empty => harness::Models, seconds(30), [NO_BINARY, REFUSED]
+        until 27;
+    /// What the accounts of the harness have left (§4.2). Protocol 27 asks `capacity`.
+    Quota, QUOTA = "quota": wire::Empty => harness::Quota, seconds(30), [NO_BINARY, REFUSED]
+        since 22 until 27;
+    /// The models that the harness runs here, and what each of its accounts has left (§4.2).
+    Capacity, CAPACITY = "capacity": wire::Empty => capacity::Capacity, seconds(30), [] since 27;
     /// The launch plan of a turn (§4.2).
     Start, START = "start": harness::Start => harness::Launch, seconds(10),
         [NOT_FOUND, NO_PLACE, MODEL_MISSING, SELECTION_UNSUPPORTED, NO_BINARY, START_FAILED];
@@ -230,6 +249,63 @@ requests! {
     /// method). Its `since` has no meaning on the host channel, whose own version is
     /// `host/hello`'s: it only gates [`crate::client::Client::ask`].
     HostStatus, HOST_STATUS = "host/status": wire::Empty => host::HostStatus, seconds(30), [] since 22;
+}
+
+/// The key of a declaration of methods that versions the shape of [`crate::refusal::Outcome`]
+/// and its `Evidence`, beside the methods (PROTOCOL.md §3).
+pub const OUTCOME: &str = "outcome";
+
+/// Every method of a driver in protocol 26 (PROTOCOL.md §4): the names that a driver's
+/// `methods` can declare, beside [`OUTCOME`].
+pub const DRIVER: &[&str] = &[
+    SETUP_PLAN,
+    NEEDS_GIVE,
+    SESSIONS_LIST,
+    SESSIONS_LOCATE,
+    SESSIONS_READ,
+    SESSIONS_FOLD,
+    HOOK_READ,
+    HOOK_ANSWER,
+    MCP_LIST,
+    HELD,
+    IDLE,
+    CAPACITY,
+    START,
+    TURN_READ,
+    STOP,
+    RECEIPT_MARK,
+    RECEIPT_FIND,
+    READER,
+    READER_READ,
+    TERMINAL,
+    SAY,
+    PICK,
+];
+
+/// The version of each method, and of [`OUTCOME`], that this crate speaks: what a runtime on
+/// it declares in `initialize` (PROTOCOL.md §3). Every one is version 1 in protocol 26.
+pub fn spoken() -> std::collections::BTreeMap<String, u32> {
+    DRIVER
+        .iter()
+        .chain(&[OUTCOME])
+        .map(|name| ((*name).to_owned(), 1))
+        .collect()
+}
+
+/// The version of `name` that two sides agree on: the lower of the two that they declare.
+/// `runtime` absent: the runtime offered 23, 24 or 25 too, and speaks version 1 of everything.
+/// `None` where either side does not declare it.
+pub fn agreed(
+    driver: &std::collections::BTreeMap<String, u32>,
+    runtime: Option<&std::collections::BTreeMap<String, u32>>,
+    name: &str,
+) -> Option<u32> {
+    let ours = driver.get(name).copied()?;
+    let theirs = match runtime {
+        Some(runtime) => runtime.get(name).copied()?,
+        None => 1,
+    };
+    Some(ours.min(theirs))
 }
 
 /// How long control waits for a `host/call` that carries the request named `name`: the

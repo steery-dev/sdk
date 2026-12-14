@@ -9,22 +9,25 @@
 //! - It gives each other method to a [`Program`].
 //!
 //! [`client::Client`] is the side of the runtime. [`wire`] holds each shape that the two
-//! sides read. [`refusal`] holds the only words that a program can refuse with. [`release`]
-//! holds the manifest that publishes a release of programs. [`start`] starts a program with
-//! the descriptors that it is given and no other, as the client starts each program.
+//! sides read. [`refusal`] holds the only words that a program can refuse with, and the
+//! [`refusal::Outcome`] that carries one. [`release`] holds the manifest that publishes a
+//! release of programs. [`start`] starts a program with the descriptors that it is given and no
+//! other, as the client starts each program.
 
 #[cfg(unix)]
 pub mod client;
 mod frame;
 pub mod listing;
 pub mod osc7501;
+pub mod refusal;
 pub mod release;
 #[cfg(unix)]
 pub mod start;
 pub mod wire;
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -32,11 +35,20 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
-/// Each protocol version that this crate speaks, oldest first (PROTOCOL.md §10).
+/// Each protocol version that this crate speaks, oldest first (PROTOCOL.md §10):
 ///
-/// Protocol 25 is the floor; protocols 3–24 are retired.
-/// A program answers with the newest of these that the runtime offers.
-pub const PROTOCOLS: &[u32] = &[25, 26];
+/// - 25 is the floor (protocols 3–24 are retired): OSC 7501 program status records
+///   (`LiveState.statuses`, `Welcome.program_status`, and [`osc7501`]), with the words of 23
+///   ([`refusal::ONLY_23`]) and `models` / `quota`.
+/// - 26 is 25 with `bare.tools` and `harness.bare_tools` for tool-less bare turns.
+/// - 27 is 26 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
+///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
+///   `start`'s `session_key`.
+///
+/// A program answers with the newest of these that the runtime offers. Each constant below
+/// names the version that added what it gates. The versions before 25 are no longer offered:
+/// their constants say only when a shape came.
+pub const PROTOCOLS: &[u32] = &[25, 26, 27];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.
@@ -142,72 +154,31 @@ pub const PROGRAM_STATUS: u32 = 25;
 /// it no `bare.tools` ([`wire::said_in`] drops it).
 pub const BARE_TOOLS: u32 = 26;
 
-/// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
-/// `offered`. None when the runtime offers none of them.
-pub fn pick(offered: &[u32]) -> Option<u32> {
-    PROTOCOLS
+/// The first version in which a refusal is an [`refusal::Outcome`] of the one vocabulary
+/// ([`refusal::ALL`]), valid on every method, and in which `turn/read` and `ended` can say an
+/// `outcome` (PROTOCOL.md §2, §8). A program that picked an older version refuses with
+/// `{refused, line?}` ([`serve`] writes that shape for it) and says no `outcome`.
+pub const OUTCOMES: u32 = 27;
+
+/// The first version in which a driver answers `capacity` (PROTOCOL.md §4.2), and is no longer
+/// asked `models` or `quota`; and in which `ended`, a `Sample` and a `LiveState` can say
+/// `account` and `vendor_model`.
+pub const CAPACITY: u32 = 27;
+
+/// The first version in which a driver declares its methods and `preset` (PROTOCOL.md §3.1),
+/// `start` carries `session_key`, and `turn/read` says a `stage` or a `retry` (§4.2). The
+/// runtime sends a driver that picked it only the methods that it declares.
+pub const METHODS: u32 = 27;
+
+/// The version that a program answers `initialize` with: the newest version that it
+/// `speaks` and the runtime `offered`. None when they share none: [`serve`] then answers
+/// [`wire::NoCommonProtocol`] for the program.
+pub fn pick(speaks: &[u32], offered: &[u32]) -> Option<u32> {
+    speaks
         .iter()
-        .rev()
         .copied()
-        .find(|version| offered.contains(version))
-}
-
-/// The words that a program refuses with (PROTOCOL.md §8). The runtime and the server
-/// decide what each word means. An unknown word goes to the person.
-pub mod refusal {
-    /// A live writer is in the conversation.
-    pub const HARNESS_BUSY: &str = "harness-busy";
-    /// The store of the harness has no conversation with this id.
-    pub const NOT_FOUND: &str = "not-found";
-    /// The folder that the conversation ran in does not exist now.
-    pub const NO_PLACE: &str = "no-place";
-    /// A door did not accept a connection, or the whole line, in time.
-    pub const NO_DOOR: &str = "no-door";
-    /// The door accepted the words and did not send an answer.
-    pub const NO_ANSWER: &str = "no-answer";
-    /// The harness cannot apply a pick of model or thinking.
-    pub const SELECTION_UNSUPPORTED: &str = "selection-unsupported";
-    /// A picked model is not on the list of the harness on this machine.
-    pub const MODEL_MISSING: &str = "model-missing";
-    /// A writer that the runtime did not start is in the conversation, and it has no door.
-    pub const HELD: &str = "held";
-    /// The machine cannot be reached.
-    pub const OFFLINE: &str = "offline";
-    /// The harness refuses a folder that its person did not trust.
-    pub const UNTRUSTED: &str = "untrusted";
-    /// The harness is not on the machine.
-    pub const NO_BINARY: &str = "no-binary";
-    /// The process did not start, or the harness said something that no other word covers.
-    pub const START_FAILED: &str = "start-failed";
-    /// The turn ended, and its harness did not name a conversation.
-    pub const NO_SESSION: &str = "no-session";
-    /// A stop did not end what ran: something still runs.
-    pub const NOT_STOPPED: &str = "not-stopped";
-    /// A stop named a say, but the turn that runs did not start from that say, or the
-    /// program could not tell. The program stopped nothing.
-    pub const OTHER_TURN: &str = "other-turn";
-    /// Any other reason.
-    pub const REFUSED: &str = "refused";
-
-    /// Each word above.
-    pub const ALL: &[&str] = &[
-        HARNESS_BUSY,
-        NOT_FOUND,
-        NO_PLACE,
-        NO_DOOR,
-        NO_ANSWER,
-        SELECTION_UNSUPPORTED,
-        MODEL_MISSING,
-        HELD,
-        OFFLINE,
-        UNTRUSTED,
-        NO_BINARY,
-        START_FAILED,
-        NO_SESSION,
-        NOT_STOPPED,
-        OTHER_TURN,
-        REFUSED,
-    ];
+        .filter(|version| offered.contains(version))
+        .max()
 }
 
 pub mod method;
@@ -225,25 +196,31 @@ pub const BAD_REQUEST_CODE: i64 = -32600;
 /// Why a program does not do what the runtime asks.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// A refusal: `word` is one of [`refusal`], and `line` is one line for a person.
-    #[error("refused: {word}")]
-    Refused { word: String, line: Option<String> },
+    /// A refusal: the outcome that says why. [`serve`] writes it in the shape of the version
+    /// that the program picked.
+    #[error("refused: {}", .0.word)]
+    Refused(Box<refusal::Outcome>),
     /// The program has no such method.
     #[error("unknown method")]
     Unknown,
     /// The parameters do not match the parameters of the method.
     #[error("invalid: {0}")]
     Invalid(String),
+    /// The runtime's `initialize` offers no protocol that the program speaks. [`serve`] says
+    /// it for the program; a program never gives it.
+    #[error("the runtime offers no protocol that this program speaks: {:?}", .0.protocols)]
+    NoCommonProtocol(wire::NoCommonProtocol),
 }
 
 impl Error {
-    /// A refusal with one line for a person. An empty line gives no line.
-    pub fn refused(word: &'static str, line: impl Into<String>) -> Self {
-        let line = line.into();
-        Self::Refused {
-            word: word.to_owned(),
-            line: (!line.is_empty()).then_some(line),
-        }
+    /// A refusal with `word`, its own layer, and one line for a person.
+    pub fn refused(word: refusal::Word, line: impl Into<String>) -> Self {
+        Self::Refused(Box::new(refusal::Outcome::new(word, line)))
+    }
+
+    /// A refusal that says `outcome`.
+    pub fn outcome(outcome: refusal::Outcome) -> Self {
+        Self::Refused(Box::new(outcome))
     }
 
     /// Parameters the program cannot read, and why.
@@ -251,17 +228,22 @@ impl Error {
         Self::Invalid(why.into())
     }
 
-    fn to_json(&self) -> Value {
+    /// The JSON-RPC error, as a program that picked `protocol` says it, as a refusal of a
+    /// method whose 23 words are `refuses`.
+    fn to_json(&self, protocol: u32, refuses: Option<&[&str]>) -> Value {
         match self {
-            Self::Refused { word, line } => {
-                let mut data = json!({ "refused": word });
-                if let Some(line) = line {
-                    data["line"] = json!(line);
-                }
-                json!({ "code": REFUSED_CODE, "message": self.to_string(), "data": data })
-            }
+            Self::Refused(outcome) => json!({
+                "code": REFUSED_CODE,
+                "message": self.to_string(),
+                "data": outcome.data(protocol, refuses),
+            }),
             Self::Unknown => json!({ "code": UNKNOWN_CODE, "message": self.to_string() }),
             Self::Invalid(why) => json!({ "code": INVALID_CODE, "message": why }),
+            Self::NoCommonProtocol(speaks) => json!({
+                "code": INVALID_CODE,
+                "message": self.to_string(),
+                "data": speaks,
+            }),
         }
     }
 }
@@ -276,20 +258,20 @@ pub fn result<T: Serialize>(value: T) -> Result<Value, Error> {
     serde_json::to_value(value).map_err(|e| Error::Invalid(e.to_string()))
 }
 
-/// Sends the notifications of a program to the runtime, in order with its answers.
+/// Sends the notifications of a program to the runtime, in order with its answers, in the
+/// shape of the version that the program picked ([`wire::said_in`]).
 #[derive(Clone)]
 pub struct Notifier {
     out: mpsc::UnboundedSender<Option<Vec<u8>>>,
-    picked: Arc<OnceLock<u32>>,
+    /// The version that the program picked; 0 until it answered `initialize`.
+    protocol: Arc<AtomicU32>,
 }
 
 impl Notifier {
     /// Send `method` with `params`. After the runtime closes the program, the notifier
-    /// drops the message. Fields added after the picked protocol version are stripped.
+    /// drops the message.
     pub fn notify(&self, method: &str, mut params: Value) {
-        if let Some(&protocol) = self.picked.get() {
-            wire::said_in(protocol, method, &mut params);
-        }
+        wire::said_in(self.protocol.load(Ordering::SeqCst), method, &mut params);
         let message = json!({ "jsonrpc": "2.0", "method": method, "params": params });
         let _ = self.out.send(Some(frame::encode(&message)));
     }
@@ -297,9 +279,21 @@ impl Notifier {
 
 /// A driver or an adapter: what it is, and what it does when the runtime asks.
 pub trait Program: Send + Sync + 'static {
-    /// What the program is, for the `initialize` of the runtime. It names one version of
-    /// `params.protocol`.
-    fn initialize(&self, params: &wire::InitializeParams) -> Result<wire::Initialized, Error>;
+    /// Each protocol version that the program speaks. [`serve`] picks the newest of them that
+    /// the runtime offers ([`pick`]); with none in common, it answers `initialize` itself
+    /// ([`wire::NoCommonProtocol`]), and the program's own `initialize` never runs.
+    fn protocols(&self) -> &[u32] {
+        PROTOCOLS
+    }
+
+    /// What the program is, for the `initialize` of the runtime. `picked` is the version that
+    /// [`serve`] picked from [`Self::protocols`], and [`serve`] answers with it as `protocol`
+    /// whatever the program sets there, so the program's shapes and its answer never differ.
+    fn initialize(
+        &self,
+        params: &wire::InitializeParams,
+        picked: u32,
+    ) -> Result<wire::Initialized, Error>;
 
     /// Any other method. For a method that the program does not have, give [`Error::Unknown`].
     fn call(
@@ -366,10 +360,10 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
         }
         stdout.flush().await
     });
-    let picked_shared = Arc::new(OnceLock::new());
+    let protocol = Arc::new(AtomicU32::new(0));
     let program = Arc::new(make(Notifier {
         out: out.clone(),
-        picked: picked_shared.clone(),
+        protocol: protocol.clone(),
     }));
     let memo = Arc::new(Mutex::new(Memo::default()));
     let mut stdin = BufReader::new(tokio::io::stdin());
@@ -455,17 +449,25 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
             );
         }
         if method == method::INITIALIZE {
-            let answered = crate::params::<wire::InitializeParams>(params)
-                .and_then(|params| program.initialize(&params))
-                .and_then(|initialized| {
-                    let said = initialized
-                        .said()
-                        .map_err(|e| Error::Invalid(e.to_string()))?;
-                    picked = Some(initialized.protocol);
-                    let _ = picked_shared.set(initialized.protocol);
-                    Ok(said)
-                });
-            give(&memo, &out, key, &id, answered);
+            let answered = crate::params::<wire::InitializeParams>(params).and_then(|params| {
+                let speaks = program.protocols();
+                let version = pick(speaks, &params.protocol).ok_or_else(|| {
+                    let mut protocols = speaks.to_vec();
+                    protocols.sort_unstable();
+                    protocols.dedup();
+                    Error::NoCommonProtocol(wire::NoCommonProtocol { protocols })
+                })?;
+                let mut initialized = program.initialize(&params, version)?;
+                initialized.protocol = version;
+                let said = initialized
+                    .said()
+                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                picked = Some(version);
+                protocol.store(version, Ordering::SeqCst);
+                Ok(said)
+            });
+            let picked = picked.unwrap_or_default();
+            give(&memo, &out, key, &id, answered, picked, &method);
             continue;
         }
         let picked = picked.unwrap_or_default();
@@ -480,7 +482,7 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
                     result
                 }),
             };
-            give(&memo, &out, key, &id, answered);
+            give(&memo, &out, key, &id, answered, picked, &method);
         });
     }
     while calls.join_next().await.is_some() {}
@@ -494,17 +496,25 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
     }
 }
 
-/// Answer `id`, as many times as it was sent, and keep the answer for its next sending.
+/// Answer `id`, as many times as it was sent, and keep the answer for its next sending. A
+/// refusal takes the shape of `protocol`, the version that the program picked, and of
+/// `method`'s refusal words of 23.
 fn give(
     memo: &Mutex<Memo>,
     out: &mpsc::UnboundedSender<Option<Vec<u8>>>,
     key: String,
     id: &Value,
     answered: Result<Value, Error>,
+    protocol: u32,
+    method: &str,
 ) {
     let message = match answered {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error.to_json() }),
+        Err(error) => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": error.to_json(protocol, method::refuses(method)),
+        }),
     };
     let line = frame::encode(&message);
     let times = {

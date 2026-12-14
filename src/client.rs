@@ -629,6 +629,7 @@ mod tests {
                     },
                     hooks: Vec::new(),
                     bare: false,
+                    bare_tools: false,
                 })),
                 machine: None,
                 settings: Vec::new(),
@@ -723,8 +724,8 @@ mod tests {
             .initialize(&offer(crate::PROTOCOLS.to_vec()))
             .await
             .unwrap();
-        assert_eq!(initialized.protocol, 25);
-        assert_eq!(new.protocol(), Some(25));
+        assert_eq!(initialized.protocol, 26);
+        assert_eq!(new.protocol(), Some(26));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness
@@ -885,9 +886,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("steery-sdk-quota-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let every = crate::result(Lister::models()).unwrap();
-        // Offered protocol 25: picks 25; older offers below the floor are rejected.
+        // Offered protocols 25 and 26: picks the newest offered; older offers below the floor are rejected.
         assert_eq!(crate::pick(&[3, 21, 22, 23, 24]), None);
-        for (offered, picked) in [(crate::PROTOCOLS.to_vec(), 25)] {
+        for (offered, picked) in [(crate::PROTOCOLS.to_vec(), 26), (vec![25], 25)] {
             let sent = picked >= crate::QUOTA;
             let log = dir.join(format!("{picked}.log"));
             let program = std::env::current_exe().unwrap();
@@ -909,7 +910,7 @@ mod tests {
             assert_eq!(initialized.protocol, picked);
 
             let said = match picked {
-                24 | 25 => json!({"models": [
+                24..=26 => json!({"models": [
                     {"provider": "anthropic", "model": "opusplan", "thinking": [],
                         "runs": ["opus", "sonnet"], "access": "maker"},
                     {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
@@ -938,7 +939,7 @@ mod tests {
             assert_eq!(serde_json::to_value(models).unwrap(), said);
             // What 24 says, said at an older pick: the client reads it as invalid.
             let refused = match picked {
-                24 | 25 => Ok(()),
+                24..=26 => Ok(()),
                 23 => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
                 older => Err(format!(
                     "`models` at protocol {older} has no field `/models/*/runs`"

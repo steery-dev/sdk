@@ -168,6 +168,7 @@ from nothing else. These surfaces are its apps, its web pages and its cards.
 | `facts` | What the holder rule and offers read, below. |
 | `hooks` | Every moment of the harness that the runtime reads (§4.1): `[Hook]`. |
 | `bare?` | The driver maps `start`'s `bare` (§4.2) for each act. Absent: false, and the runtime sends no `bare` (version 16). |
+| `bare_tools?` | The driver maps `start`'s `bare.tools` (§4.2), including `none` for tool-less bare turns. Absent: false (version 26). |
 
 `facts` is:
 
@@ -988,12 +989,15 @@ conversation, where `facts.worktrees`. `start` first checks what it can check wi
 process (omp: that the model is an exact entry of omp's own list). Where that check fails,
 it refuses before anything runs.
 
-`bare` (version 16) is `{system}`: start or continue this conversation on `system` alone. It
+`bare` (version 16) is `{system, tools?}`: start or continue this conversation on `system` alone. It
 replaces the harness's own system prompt. None of the person's rules, global or project
-context files (`AGENTS.md`, `CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. Its
-only tool is a shell, to run `steery`. Steery's own door and hooks stay. A driver maps it to
-the harness's own flags for a new conversation, a fork and a continue alike. The runtime
-sends `bare` only to a driver that picked 16 or newer and says `bare: true` in `initialize`.
+context files (`AGENTS.md`, `CLAUDE.md`, `~/.omp/agent/*`), skills or MCP servers load. With
+`tools: "shell"` (default, omitted on the wire), its only tool is a shell, to run `steery`;
+with `tools: "none"` (version 26), every tool is disabled and any tool permission prompt is
+refused. Steery's own door and hooks stay. A driver maps it to the harness's own flags for a new
+conversation, a fork and a continue alike. The runtime sends `bare` only to a driver that picked
+16 or newer and says `bare: true` in `initialize`, and sends `bare.tools` only to a driver that
+picked 26 or newer and says `bare_tools: true`.
 
 With `stdin: "held"`, the runtime starts the process with a standard input that never ends
 (`process/start` `held`). It discards the standard output of the process. When a copy says
@@ -1865,12 +1869,15 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 25. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 26. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. Thus any change to a shape, a method, a word or a meaning gets a new protocol
 number. It is never an extension of this version. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`).
 
+- **Version 26** is version 25 with `bare.tools` (`"shell" | "none"`, §4.2) and
+  `harness.bare_tools` (§3.1) for tool-less bare turns (such as a live canvas plotter). A driver
+  that picked 25 or older says no `bare_tools`, and the runtime sends it no `bare.tools`.
 - **Version 25** is version 24 with OSC 7501 Program Status Protocol (rev 0.4) records on
   `LiveState` (`statuses`, §4.3) and `program_status` on the plugin door `welcome` (§4.4),
   plus the shared `steery_sdk::osc7501` parser, scanner, and record store. A driver that

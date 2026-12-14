@@ -89,6 +89,7 @@ impl Program for Example {
                 },
                 hooks: Vec::new(),
                 bare: false,
+                bare_tools: false,
             })),
             machine: None,
             settings: Vec::new(),

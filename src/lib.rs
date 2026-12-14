@@ -36,7 +36,7 @@ use tokio::sync::mpsc;
 ///
 /// Protocol 25 is the floor; protocols 3–24 are retired.
 /// A program answers with the newest of these that the runtime offers.
-pub const PROTOCOLS: &[u32] = &[25];
+pub const PROTOCOLS: &[u32] = &[25, 26];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.
@@ -134,6 +134,13 @@ pub const MODEL_ACCESS: u32 = 24;
 /// (`LiveState.statuses`, PROTOCOL.md §4.3). A driver that picked an older version says none
 /// ([`Notifier::notify`] drops it, and [`wire::check_said`] reads it as invalid).
 pub const PROGRAM_STATUS: u32 = 25;
+
+/// The first version in which a harness can say `bare_tools` (`HarnessInfo.bare_tools`,
+/// PROTOCOL.md §3.1) and `start`'s `bare` can carry `tools` (`Bare.tools`, §4.2), including
+/// `none` for tool-less bare turns such as a live canvas plotter. A driver that picked 25 or
+/// older says no `bare_tools` ([`wire::Initialized::said`] drops it), and the runtime sends
+/// it no `bare.tools` ([`wire::said_in`] drops it).
+pub const BARE_TOOLS: u32 = 26;
 
 /// The version that a program answers `initialize` with: the newest of [`PROTOCOLS`] in
 /// `offered`. None when the runtime offers none of them.

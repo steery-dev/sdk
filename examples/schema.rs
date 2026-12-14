@@ -161,6 +161,8 @@ fn main() {
         steery_sdk::osc7501::StatusState,
         steery_sdk::osc7501::BlockedKind,
         door::PluginFrame,
+        door::DialogPrompt,
+        door::DialogReply,
         door::DoorMode,
         door::Live,
         door::LivePart,

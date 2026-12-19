@@ -375,6 +375,11 @@ The runtime and every program read these names in the same way.
         conversation
      3. the one conversation whose transcripts it holds open (two or more name none)
 
+  An MCP call that the headers and `_meta` name nobody for is made by the process that
+  holds the other end of its connection to the runtime's loopback listener, as the
+  operating-system adapter answers `process/connected` (§5.1). Step 2 then reads that
+  process.
+
 ### 3.4 Settings
 
 A program declares the settings that it needs: `{name, secret, required, about}`. The
@@ -1522,6 +1527,7 @@ the program as that program gave it.
 | `process/environ` | `{pid, process_start, names}` | `{values: {name: value}}` | `not-found` |
 | `process/files` | `{pid, process_start, writing}` | `{paths}`: the files that it holds open | `not-found` |
 | `process/listening` | `{port}` | `{processes: [{pid, process_start, command}]}`: those that listen on that TCP port | `refused` (the adapter cannot read the sockets) |
+| `process/connected` | `{from, to}` | `{processes}`, as `process/list`: those that hold the end at loopback port `from` of a TCP connection to loopback port `to` | `refused` (the adapter cannot read the sockets) |
 | `process/signal` | `{pid, process_start, signal: "int" \| "term" \| "kill" \| "cont", group}` | `{sent}` | |
 | `service/plan` | `{label, binary, args, env, port, cpu, log}` | `{files: [{path, content, mode}], commands: [{argv, may_fail}]}` | |
 | `service/status` | `{label}` | `{installed, running, pid?, process_start?, granted}` | `refused` (the adapter cannot read the service manager) |
@@ -1562,6 +1568,15 @@ the program as that program gave it.
   answers only the files that the process holds open for writing. A forked process that did
   not exec since then answers `{paths: []}`, because its descriptors are copies of the
   descriptors of its parent.
+- `process/connected` answers the processes that hold the end at `from` of a TCP connection
+  whose other end is at `to`, both ends on a loopback address. The runtime asks it for a
+  connection to its own loopback listener: `from` is the port of the process that dialed,
+  `to` is the port of the runtime. Thus the runtime knows the process that made an MCP call
+  that names no conversation, as the kernel holds it, and reads its conversation (§3.3).
+  Several processes hold the end where a process forked after it dialed. A process of
+  another user is absent where the adapter cannot read its descriptors. An adapter that
+  does not know the method answers `-32601`, and the runtime then knows no process for the
+  connection.
 - `service/plan` is pure. It answers what installs the runtime as the service `label`:
   - The service runs `binary` with `args` and `env`.
   - It gets its loopback listener on 127.0.0.1:`port`.
@@ -2094,6 +2109,9 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
   It removes: the methods `models` and `quota`; the words `refused`, `not-found`,
   `harness-busy`, `held` and `no-session`; the shape `{refused, line?}`; `turn/read`'s
   `refused` and `ended`'s `error`.
+
+  `steery-sdk` 27.1 adds the adapter method `process/connected` (§5.1). Nothing else
+  changed. An adapter that does not know it answers `-32601`.
 - **Version 26** is version 25 with `bare.tools` (`"shell" | "none"`, §4.2) and
   `harness.bare_tools` (§3.1) for tool-less bare turns (such as a live canvas plotter). A driver
   that picked 25 or older says no `bare_tools`, and the runtime sends it no `bare.tools`.

@@ -209,6 +209,19 @@ pub struct Listener {
     pub command: String,
 }
 
+/// `process/connected`: the processes that hold one end of a TCP connection on loopback.
+/// The runtime asks it for a connection to its own listener, to know the process that
+/// dialed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Connected {
+    /// The loopback port of the end that the process holds.
+    pub from: u16,
+    /// The loopback port of the other end.
+    pub to: u16,
+}
+
 /// `process/signal`: send a signal to a process, only where the pid still has that start time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

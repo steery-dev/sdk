@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::wire::Kind;
 use crate::wire::capacity::{Account, vendor_opt};
 
+pub use crate::classify::{
+    Unreachable, classify, context_sizes, http_status, retry_after, unreachable,
+};
+
 /// Each word: its const, its [`Word`] variant, the [`Layer`] and [`Handed`] that it says when the
 /// program gives no other, and whether it is a word of protocol 26 or of 23, 24 and 25 alone.
 macro_rules! vocabulary {
@@ -287,7 +291,7 @@ pub enum Layer {
     Person,
     /// Steery's own runtime. Only the runtime says it.
     Steery,
-    /// The way between two sides. Only the runtime says it.
+    /// A short-lived connection or stream cut between two sides.
     Transport,
     /// Nobody can tell.
     Unknown,
@@ -333,6 +337,17 @@ pub enum About {
     Target,
 }
 
+/// The prompt token count and the model token limit from a `context-full` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ContextSizes {
+    /// The token count of the prompt.
+    pub prompt: u64,
+    /// The maximum token count the model allows.
+    pub limit: u64,
+}
+
 /// What an outcome rests on: the harness's own line, and the typed facts that it named.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -375,6 +390,9 @@ pub struct Evidence {
     /// Which backing of a move it is about. Only the runtime says it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<About>,
+    /// The prompt and model token sizes, for `context-full`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextSizes>,
 }
 
 /// Reads a line of at most [`Evidence::LINE_MAX`] characters.
@@ -472,11 +490,11 @@ impl Outcome {
     }
 
     /// The outcome as a program of `kind` may say it: a layer that only the runtime says
-    /// (`steery`, `transport`), or `machine` from a driver, reads as `unknown`, with the word
-    /// and the line kept. A program of no known kind (the host channel) may say `machine`.
+    /// (`steery`), or `machine` from a driver, reads as `unknown`, with the word and the line
+    /// kept. A program of no known kind (the host channel) may say `machine`.
     pub fn from_program(mut self, kind: Option<Kind>) -> Self {
         let forbidden = match self.layer {
-            Layer::Steery | Layer::Transport => true,
+            Layer::Steery => true,
             Layer::Machine => kind == Some(Kind::Harness),
             _ => false,
         };

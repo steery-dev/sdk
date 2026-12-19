@@ -210,6 +210,7 @@ fn main() {
         process::Listening,
         process::Listeners,
         process::Listener,
+        process::Connected,
         process::Signal,
         process::SignalName,
         process::Sent,

@@ -163,6 +163,9 @@ requests! {
     /// The processes that listen on a TCP port (§5.1).
     ProcessListening, PROCESS_LISTENING = "process/listening": process::Listening => process::Listeners,
         seconds(5), [REFUSED];
+    /// The processes that hold one end of a loopback TCP connection (§5.1).
+    ProcessConnected, PROCESS_CONNECTED = "process/connected": process::Connected => process::Listed,
+        seconds(5), [REFUSED];
     /// Signal a process (§5.1).
     ProcessSignal, PROCESS_SIGNAL = "process/signal": process::Signal => process::Sent, seconds(5), [];
     /// What installs the runtime as a service (§5.1).

@@ -928,6 +928,31 @@
         }
       ]
     },
+    "Connected": {
+      "additionalProperties": false,
+      "description": "`process/connected`: the processes that hold one end of a TCP connection on loopback.\nThe runtime asks it for a connection to its own listener, to know the process that\ndialed it.",
+      "properties": {
+        "from": {
+          "description": "The loopback port of the end that the process holds.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to": {
+          "description": "The loopback port of the other end.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
     "Count": {
       "description": "How the harness counts tokens.",
       "oneOf": [
@@ -8113,6 +8138,9 @@
     },
     {
       "$ref": "#/$defs/Compactor"
+    },
+    {
+      "$ref": "#/$defs/Connected"
     },
     {
       "$ref": "#/$defs/Count"

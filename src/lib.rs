@@ -14,6 +14,7 @@
 //! release of programs. [`start`] starts a program with the descriptors that it is given and no
 //! other, as the client starts each program.
 
+mod classify;
 #[cfg(unix)]
 pub mod client;
 mod frame;

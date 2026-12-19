@@ -953,6 +953,29 @@
       ],
       "type": "object"
     },
+    "ContextSizes": {
+      "additionalProperties": false,
+      "description": "The prompt token count and the model token limit from a `context-full` line.",
+      "properties": {
+        "limit": {
+          "description": "The maximum token count the model allows.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prompt": {
+          "description": "The token count of the prompt.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "prompt",
+        "limit"
+      ],
+      "type": "object"
+    },
     "Count": {
       "description": "How the harness counts tokens.",
       "oneOf": [
@@ -1981,6 +2004,14 @@
         "bucket": {
           "description": "The vendor's bucket that is used up, as `capacity` names it.",
           "type": "string"
+        },
+        "context": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ContextSizes"
+            }
+          ],
+          "description": "The prompt and model token sizes, for `context-full`."
         },
         "holder": {
           "allOf": [
@@ -3871,7 +3902,7 @@
         },
         {
           "const": "transport",
-          "description": "The way between two sides. Only the runtime says it.",
+          "description": "A short-lived connection or stream cut between two sides.",
           "type": "string"
         },
         {
@@ -8141,6 +8172,9 @@
     },
     {
       "$ref": "#/$defs/Connected"
+    },
+    {
+      "$ref": "#/$defs/ContextSizes"
     },
     {
       "$ref": "#/$defs/Count"

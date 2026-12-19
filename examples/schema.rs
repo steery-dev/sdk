@@ -135,6 +135,7 @@ fn main() {
         refusal::Handed,
         refusal::BusyHolder,
         refusal::About,
+        refusal::ContextSizes,
         refusal::Evidence,
         harness::Start,
         harness::Bare,

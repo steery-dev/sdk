@@ -1989,14 +1989,15 @@ nothing after it reads the line to decide.
 Outcome  = { word, layer, handed: no | maybe | yes, evidence: Evidence }
 Layer    = harness | provider | account | session | machine | person | steery | transport | unknown
 Evidence = { line, status?, vendor_code?, retry_at?, vendor?, account?, bucket?,
-             vendor_model?, holder?: person | steery | orphan | unknown, about?: source | target }
+             vendor_model?, holder?: person | steery | orphan | unknown,
+             about?: source | target, context?: { prompt, limit } }
 ```
 
 - `layer` is whose matter it is. A driver says `harness`, `provider`, `account`, `session`,
-  `person` or `unknown`. An adapter may also say `machine`. Only the runtime says `steery`
-  and `transport`. A reader takes a layer that its program may not say as `unknown`, with
-  the word and the line kept, never as an error. An outcome whose word the reader does not
-  know reads at layer `unknown`, whatever layer it says.
+  `person`, `transport` (for a short-lived connection or stream cut) or `unknown`. An adapter
+  may also say `machine`. Only the runtime says `steery`. A reader takes a layer that its
+  program may not say as `unknown`, with the word and the line kept, never as an error. An
+  outcome whose word the reader does not know reads at layer `unknown`, whatever layer it says.
 - `handed` says whether the words went in. With `maybe`, the runtime looks
   (`receipt/find`) before any retry.
 - `evidence.line` is one line for a person, at most 600 characters: the harness's own words
@@ -2004,7 +2005,8 @@ Evidence = { line, status?, vendor_code?, retry_at?, vendor?, account?, bucket?,
   `vendor_code` its own code, `retry_at` when the subject takes work again. `vendor` (a
   lowercase token), `account`, `bucket` and `vendor_model` name the subject as `capacity`
   does. `holder` says who holds a `busy` conversation. `about` says which backing of a move
-  the outcome is about. Only the runtime says it.
+  the outcome is about. Only the runtime says it. `context` names the prompt token count and
+  the model token limit (`{ prompt, limit }`) when a `context-full` line names both.
 
 The words, one vocabulary valid on every method (`steery_sdk::refusal::ALL`), with the layer
 that each says where its program names no other (`refusal::Word::layer`):

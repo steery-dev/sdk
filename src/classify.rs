@@ -121,6 +121,21 @@ const UNAVAILABLE: &[&str] = &[
     "internal server error",
 ];
 
+/// Words of a line that say the service does not have the model the harness asked for. A
+/// line says it only beside the word `model` (`model not found`, `404 … model …`), or by the
+/// vendor's own code (`model_not_found`).
+const MODEL_MISSING: &[&str] = &[
+    "not found",
+    "not_found",
+    "does not exist",
+    "doesn't exist",
+    "not available",
+    "not supported",
+    "unknown model",
+    "invalid model",
+    "disallowed",
+];
+
 /// A classified unreachable or cut connection: the short cause shown in `evidence.line` and
 /// the layer that owns it (`transport` for a short-lived cut, `harness` for a service out of
 /// reach).
@@ -153,6 +168,7 @@ const UNREACHABLE: &[(&str, Layer, &[&str])] = &[
             "socket hang up",
             "socket closed",
             "connection closed",
+            "connection was closed",
             "connection dropped",
             "broken pipe",
             "epipe",
@@ -213,9 +229,9 @@ const UNREACHABLE: &[(&str, Layer, &[&str])] = &[
 /// Classify a harness's failure `line`, with the vendor's `code` and HTTP `status` where
 /// known, into an [`Outcome`]. Precedence is strongest first: `signed-out` (or a 401),
 /// `context-full`, `refused-request`, a 429 `limited` and a 5xx `unavailable`, `limited`,
-/// `unavailable`, and `offline` (at `transport` for a cut connection or stream, `harness` for
-/// an unreachable service) where no status says the service answered or a proxy refused. Else
-/// `unclassified`.
+/// `model-missing`, `unavailable`, and `offline` (at `transport` for a cut connection or
+/// stream, `harness` for an unreachable service) where no status says the service answered or
+/// a proxy refused. Else `unclassified`.
 pub fn classify(line: &str, code: Option<&str>, status: Option<u16>) -> Outcome {
     let status = status.or_else(|| http_status(line));
     let lower = line.to_ascii_lowercase();
@@ -242,6 +258,9 @@ pub fn classify(line: &str, code: Option<&str>, status: Option<u16>) -> Outcome 
             })
         || has(REFUSED_REQUEST);
 
+    let model_missing = has(&["model_not_found"])
+        || (lower.contains("model") && (status == Some(404) || has(MODEL_MISSING)));
+
     let (word, layer, said) = if status == Some(401) || has(SIGNED_OUT) {
         (Word::SignedOut, Word::SignedOut.layer(), line)
     } else if has(CONTEXT_FULL) {
@@ -254,6 +273,8 @@ pub fn classify(line: &str, code: Option<&str>, status: Option<u16>) -> Outcome 
         (Word::Unavailable, Word::Unavailable.layer(), line)
     } else if has(LIMITED) {
         (Word::Limited, Word::Limited.layer(), line)
+    } else if model_missing {
+        (Word::ModelMissing, Word::ModelMissing.layer(), line)
     } else if has(UNAVAILABLE) {
         (Word::Unavailable, Word::Unavailable.layer(), line)
     } else if let Some(cut) =
@@ -765,6 +786,24 @@ mod tests {
             outcome.clone().from_program(Some(Kind::Harness)).layer,
             Layer::Transport
         );
+    }
+
+    #[test]
+    fn a_closed_socket_without_a_code_is_a_cut_and_a_missing_model_is_model_missing() {
+        let cut = classify("API Error: The socket connection was closed unexpectedly.", None, None);
+        assert_eq!((cut.word, cut.layer), (Word::Offline, Layer::Transport));
+        for (line, status) in [
+            ("404 {\"error\":{\"message\":\"model: claude-opus-9 not found\"}}", None),
+            ("The model `gpt-9` does not exist or you do not have access to it.", None),
+            ("error: model_not_found", None),
+            ("No such model here", Some(404)),
+        ] {
+            let outcome = classify(line, None, status);
+            assert_eq!(outcome.word, Word::ModelMissing, "{line}");
+            assert_eq!(outcome.layer, Layer::Harness, "{line}");
+        }
+        let gone = classify("Conversation not found", None, Some(404));
+        assert_eq!(gone.word, Word::Unclassified);
     }
 
     #[test]

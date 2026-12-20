@@ -111,11 +111,6 @@ pub const SIGNED_IN_AT: u32 = 18;
 /// words.
 pub const CALL_ERROR: u32 = 19;
 
-/// The first version in which `setup/plan` carries `track_external`: whether sessions started
-/// outside Steery are tracked via global harness configuration (PROTOCOL.md §4.1). A driver
-/// that picked an older version receives no `track_external`.
-pub const TRACK_EXTERNAL: u32 = 20;
-
 /// The first version in which a harness can say `taste`: how an agent works best in it, which
 /// Steery's skill says after Steery's own taste (PROTOCOL.md §3.1). A driver that picked an
 /// older version says none ([`wire::Initialized::said`] drops it).

@@ -415,7 +415,7 @@ A driver answers the methods of its levels. A method that its facts rule out is 
 
 | Method | Params | Result |
 |---|---|---|
-| `setup/plan` | `{mcp_url, skill, hook, door, release, timeout, trusts?, ask?, track_external?}` | `{found?: Found, refused?, entries: [Entry], notes: [string], install?: {argv, about}, needs?: [Need]}` (`needs`: version 5; `ask`: version 15; `track_external`: version 20) |
+| `setup/plan` | `{mcp_url, skill, hook, door, release, timeout, trusts?, ask?}` | `{found?: Found, refused?, entries: [Entry], notes: [string], install?: {argv, about}, needs?: [Need]}` (`needs`: version 5; `ask`: version 15) |
 | `sessions/list` | `{seen_since?, transcripts: [path], after?}` | `{sessions: [Session], excluded: [string], complete, cursor?, after?, gone?: [string]}` |
 | `sessions/locate` | `{external_id}` | `{session: Session}`; refused `not-found` |
 | `sessions/read` | `{external_id, sub_agent?, cursor?, tail?}` | `{cursor, events: [Event], more, reset, whole, after?}`; refused `not-found`, `refused` |
@@ -467,11 +467,9 @@ sends the payload of the harness as it got it. `env` is `{}` for a door moment.
   that its person trusted. A driver whose harness asks for this trust plans each of these
   folders, and the folders under them, as trusted, as its person would. `trusts` is absent
   on a person's own computer, where nothing is trusted for them.
-- `track_external?` (version 20): whether the person opted in to tracking sessions started
-  outside Steery. Default false: a driver that picked 20 keeps global harness files untouched
-  where its harness supports per-launch injection, and injects Steery only on turns Steery
-  starts. Where true, the driver plans global entries so manual sessions are tracked too. The
-  runtime omits `track_external` for a driver that picked 19 or older.
+
+Drivers leave global harness files untouched where their harness supports per-launch injection
+and stage Steery's configuration under Steery's own config directory for turns Steery starts.
 
 It answers these:
 
@@ -2114,6 +2112,10 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
 
   `steery-sdk` 27.1 adds the adapter method `process/connected` (§5.1). Nothing else
   changed. An adapter that does not know it answers `-32601`.
+
+  `steery-sdk` 27.3 removes `setup/plan`'s `track_external` field (§4.1): drivers always
+  isolate Steery's staged configuration to Steery-started turns and never opt in to global
+  non-Steery session tracking.
 - **Version 26** is version 25 with `bare.tools` (`"shell" | "none"`, §4.2) and
   `harness.bare_tools` (§3.1) for tool-less bare turns (such as a live canvas plotter). A driver
   that picked 25 or older says no `bare_tools`, and the runtime sends it no `bare.tools`.
@@ -2134,9 +2136,8 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
   know `host/status` answers -32601 (§6.5).
 - **Version 21** is version 20 with a harness's own taste (§3.1): `taste`. Nothing else
   changed. A driver that picked 20 or older says none (`steery_sdk::serve` drops it).
-- **Version 20** is version 19 with opt-in tracking for sessions started outside Steery (§4.1):
-  `setup/plan`'s `track_external`. Nothing else changed. A driver that picked 19 or older
-  receives no `track_external`.
+- **Version 20** previously carried `setup/plan`'s `track_external` flag for opt-in tracking
+  of sessions started outside Steery; removed in `steery-sdk` 27.3.
 - **Version 19** is version 18 with a failed call's own words (§4.1): `call_ended`'s
   `error`. Nothing else changed. A driver that picked 18 or older says none, and the runtime
   reads the call's `tool` words.

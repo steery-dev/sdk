@@ -7109,10 +7109,6 @@
           "minimum": 0,
           "type": "integer"
         },
-        "track_external": {
-          "description": "Whether sessions started outside Steery should be tracked via global harness\nconfiguration (skill, MCP entry, hooks, plugin). Default `false`: drivers that\nsupport per-launch injection leave global harness files untouched and inject Steery\nonly on turns Steery starts. Version 20 ([`crate::TRACK_EXTERNAL`]): omitted for a\ndriver that picked an older version.",
-          "type": "boolean"
-        },
         "trusts": {
           "description": "Folders where a harness can run here as if its person trusted them. This applies to\na harness that runs only in a folder that a person trusted. The folders are those of\na host that an adapter made for its conversations. Nobody opens the terminal of that\nhost to answer the harness's prompt. Empty on a person's own computer, where the\nperson trusts a folder themselves.",
           "items": {

@@ -957,6 +957,54 @@ const VERSIONED: &[(&str, &str, u32, u32)] = &[
         u32::MAX,
     ),
     (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/group",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/server",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/detail",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/about",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/output",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/output_at",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/children/*/detail",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSION_CHANGED,
+        "/state/calls/*/children/*/about",
+        crate::LIVE_CALL_DETAILS,
+        u32::MAX,
+    ),
+    (
         crate::method::START,
         "/bare/tools",
         crate::BARE_TOOLS,
@@ -1152,6 +1200,47 @@ mod tests {
         let mut kept = with_statuses;
         said_in(25, crate::method::SESSION_CHANGED, &mut kept);
         assert!(kept.pointer("/state/statuses").is_some());
+    }
+
+    /// `session/changed` carries rich `LiveCall` detail fields only from protocol 28
+    /// (`LIVE_CALL_DETAILS`).
+    #[test]
+    fn session_changed_live_call_details_is_gated_to_protocol_28() {
+        let with_details = serde_json::json!({
+            "session": "s1",
+            "state": {
+                "calls": [{
+                    "id": "c1",
+                    "tool": "run_command",
+                    "since": 100,
+                    "group": "shell",
+                    "detail": "cargo test -p acp-family",
+                    "about": "Run ACP unit tests",
+                    "output": "test door::wake ... ok",
+                    "output_at": 200,
+                    "children": [{"id": "ch1", "tool": "read_file", "detail": "door.rs"}]
+                }]
+            }
+        });
+        assert_eq!(
+            check_said(28, crate::method::SESSION_CHANGED, &with_details),
+            Ok(())
+        );
+        assert!(check_said(27, crate::method::SESSION_CHANGED, &with_details).is_err());
+        let mut stripped = with_details.clone();
+        said_in(27, crate::method::SESSION_CHANGED, &mut stripped);
+        assert_eq!(
+            check_said(27, crate::method::SESSION_CHANGED, &stripped),
+            Ok(())
+        );
+        assert!(stripped.pointer("/state/calls/0/detail").is_none());
+        assert!(stripped.pointer("/state/calls/0/group").is_none());
+        assert!(stripped.pointer("/state/calls/0/output").is_none());
+        assert!(stripped.pointer("/state/calls/0/children/0/detail").is_none());
+        assert_eq!(
+            stripped.pointer("/state/calls/0/tool").and_then(|v| v.as_str()),
+            Some("run_command")
+        );
     }
 
     /// `start` carries `bare.tools` and `initialize` carries `harness.bare_tools` only from

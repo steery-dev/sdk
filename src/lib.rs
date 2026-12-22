@@ -45,11 +45,14 @@ use tokio::sync::mpsc;
 /// - 27 is 26 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
 ///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
 ///   `start`'s `session_key`.
+/// - 28 is 27 with rich running tool-call details on [`wire::harness::LiveCall`] and
+///   [`wire::harness::LiveChild`] (`group`, `server`, `detail`, `about`, `output`, `output_at`)
+///   and `Welcome.call_details` on the plugin door.
 ///
 /// A program answers with the newest of these that the runtime offers. Each constant below
 /// names the version that added what it gates. The versions before 25 are no longer offered:
 /// their constants say only when a shape came.
-pub const PROTOCOLS: &[u32] = &[25, 26, 27];
+pub const PROTOCOLS: &[u32] = &[25, 26, 27, 28];
 
 /// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
 /// §4.3). The runtime gives neither to a program that picked an older version.
@@ -165,6 +168,13 @@ pub const CAPACITY: u32 = 27;
 /// `start` carries `session_key`, and `turn/read` says a `stage` or a `retry` (§4.2). The
 /// runtime sends a driver that picked it only the methods that it declares.
 pub const METHODS: u32 = 27;
+
+/// The first version in which [`wire::harness::LiveCall`] carries rich running tool-call details
+/// (`group`, `server`, `detail`, `about`, `output`, `output_at`) and [`wire::harness::LiveChild`]
+/// carries `detail` and `about` (PROTOCOL.md §4.3, §4.4). A driver that picked 27 or older says
+/// none ([`wire::said_in`] drops them), and a plugin omits them on `hello` and until `welcome`
+/// sets `call_details: true`.
+pub const LIVE_CALL_DETAILS: u32 = 28;
 
 /// The version that a program answers `initialize` with: the newest version that it
 /// `speaks` and the runtime `offered`. None when they share none: [`serve`] then answers

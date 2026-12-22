@@ -1,6 +1,6 @@
 //! Writes one JSON Schema document holding every wire type and the release manifest under
 //! `$defs` to standard output: `cargo run --features schema --example schema`. Its output is
-//! `schema/protocol-v27.json`.
+//! `schema/protocol-v28.json`.
 
 use schemars::SchemaGenerator;
 use schemars::generate::SchemaSettings;

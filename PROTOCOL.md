@@ -1,4 +1,4 @@
-# The program protocol, version 27
+# The program protocol, version 28
 
 This document is the one contract between Steery's runtime (`steery`) and every **driver**
 and **adapter**. It is also the contract between the control of the runtime and a remote
@@ -1296,7 +1296,7 @@ door carries:
 | `jobs` | Background work that runs in the process and ends with it: jobs that it runs and results that wait to be told. Absent: none. |
 | `model?`, `thinking?`, `context_left?` | What it runs on now. `context_left` is the share of its context window that is left. |
 | `account?`, `vendor_model?` | (version 26) The account that it runs on and the vendor's id of `model`, as `capacity` names them. |
-| `calls` | `[{id, tool, since, children: [{id, tool}], jobs?: [{label, since, output?, output_at?}]}]`: the top-level calls that run, oldest first, with the calls that run inside each. Each `tool` is named as a Call names it (§4.1). Steery's own tools are `mcp__steery__<tool>`. `jobs`: the background jobs that a call waits on and that still run, oldest first, at most 8. `label` is what the harness calls the job (often its command, at most 120 characters). `since` is when it began. `output` is its newest line of output or its stage (at most 200 characters). `output_at` is when that line last changed. Absent: none. |
+| `calls` | `[{id, tool, since, group?, server?, detail?, about?, output?, output_at?, children: [{id, tool, detail?, about?}], jobs?: [{label, since, output?, output_at?}]}]`: the top-level calls that run, oldest first, with the calls that run inside each. Each `tool` is named as a Call names it (§4.1). Steery's own tools are `mcp__steery__<tool>`. From version 28 (`LIVE_CALL_DETAILS`, and on a plugin door after `welcome.call_details: true`), each call may carry its `group` (§4.1), MCP `server`, concise `detail` (command, path, or query, at most 4,000 characters), one-line `about` (description, intent, or ACP title, at most 120 characters), newest live `output` tail (at most 2,000 bytes), and `output_at` (Unix ms), and each child may carry `detail` and `about`. `jobs`: the background jobs that a call waits on and that still run, oldest first, at most 8. `label` is what the harness calls the job (often its command, at most 120 characters). `since` is when it began. `output` is its newest line of output or its stage (at most 200 characters). `output_at` is when that line last changed. Absent: none. |
 | `ended` | `[{id, at}]`: top-level calls that ended lately, oldest first, at most 64. Their times are the true ends of the calls, and they win over the times of a transcript. |
 | `dialog?` | `{kind: select \| confirm \| input \| editor \| custom, title, since}`: the harness's own dialog, open in front of the person. |
 | `settled` | `[{began_at, at, says, failed, error?}]`: turns that Steery's words began and that ended, at most 16. `says` is as `turn.says` named them. |
@@ -1341,7 +1341,7 @@ know. The connection stays. Every time is in milliseconds since 1970.
   says it. Until a moment comes, the runtime uses this folder when it opens or hands over
   the conversation. A runtime older than this field refuses a hello that carries it (4400).
 
-The runtime answers `{t: "welcome", door: 1, entries?: {after?}, live?, program_status?, dialog?}`, or it closes with
+The runtime answers `{t: "welcome", door: 1, entries?: {after?}, live?, program_status?, dialog?, call_details?}`, or it closes with
 a code. A plugin that gets a welcome to another door version sends nothing more. It waits
 for the runtime to close. `entries` is present where the runtime takes the records of the
 harness. `after` is the id of the last record that the runtime holds. It is absent to start
@@ -1350,7 +1350,10 @@ at the first record of the conversation. `live: true` is present where the runti
 (OSC 7501 records) on `state` frames after welcome; the runtime sends it only when the harness's
 driver speaks protocol 25 or newer (`PROGRAM_STATUS`), so older Rust drivers that reject unknown
 `welcome` fields never see it. `dialog: true` is present where the runtime relays `dialog` frames
-as Steery cards and answers them with `{t: "dialog", id, reply}`. Door peers ignore unknown fields
+as Steery cards and answers them with `{t: "dialog", id, reply}`. `call_details: true` is present
+where the runtime takes protocol-28 rich `LiveCall` fields (`group`, `server`, `detail`, `about`,
+`output`, `output_at`) and `LiveChild` fields (`detail`, `about`) on `state` frames after welcome;
+plugins omit those fields on `hello` and when `call_details` is absent. Door peers ignore unknown fields
 on door frames so future additive fields stay forward-compatible across mixed runtime and driver
 versions.
 
@@ -2083,15 +2086,20 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 27. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 28. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. A change to the transport, to `initialize` or to the vocabulary gets a new
 protocol number. From 27, a change to one method's shape, or to the Outcome's, is a new
 version of that method or of `outcome`, which the sides agree on (§3, method versions),
 never a new protocol number. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`):
-25, 26 and 27. The versions before 25 are no longer offered.
+25, 26, 27 and 28. The versions before 25 are no longer offered.
 
+- **Version 28** is version 27 with rich running tool-call details on `LiveCall` (`group`,
+  `server`, `detail`, `about`, `output`, `output_at`) and `LiveChild` (`detail`, `about`),
+  plus `call_details: true` on the plugin door `welcome` (§4.3, §4.4). A driver that picked
+  27 or older sends none (`steery_sdk::wire::said_in` strips them), and a plugin omits them
+  on `hello` and until `welcome` sets `call_details: true`.
 - **Version 27** is version 26 with the reconciler's driver wire. A driver that picked 25 or
   26 gets and says none of it, and keeps the shapes of its version.
   - One Outcome (§8) for every refusal of every method, and for a failed turn

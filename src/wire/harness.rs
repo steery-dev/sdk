@@ -2178,6 +2178,23 @@ impl LiveState {
             && !self.compacting
             && !self.retrying
     }
+
+    /// Strips protocol-28 [`LiveCall`] and [`LiveChild`] detail fields so a frame stays valid for
+    /// a runtime that did not negotiate `LIVE_CALL_DETAILS` or `welcome.call_details`.
+    pub fn strip_call_details(&mut self) {
+        for call in &mut self.calls {
+            call.group = None;
+            call.server = None;
+            call.detail = None;
+            call.about = None;
+            call.output = None;
+            call.output_at = None;
+            for child in &mut call.children {
+                child.detail = None;
+                child.about = None;
+            }
+        }
+    }
 }
 
 /// The running turn.
@@ -2218,6 +2235,27 @@ pub struct LiveCall {
     pub tool: String,
     /// When it began.
     pub since: u64,
+    /// What kind of tool it is (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Group>,
+    /// The MCP server, where `group` is `mcp` (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// Concise input target, command, path, or query: at most 4,000 characters
+    /// (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Purpose of the call in one line, e.g. description, intent, or ACP title: at most 120
+    /// characters (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// Newest live output tail or progress line while running: at most 2,000 bytes
+    /// (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// When `output` last changed, in Unix ms (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_at: Option<u64>,
     /// Calls that run inside it.
     #[serde(default)]
     pub children: Vec<LiveChild>,
@@ -2233,6 +2271,12 @@ pub struct LiveCall {
 pub struct LiveChild {
     pub id: String,
     pub tool: String,
+    /// Concise input summary (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Purpose of the call in one line (version 28, [`crate::LIVE_CALL_DETAILS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
 
 /// A background job that a call waits on.

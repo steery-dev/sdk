@@ -271,6 +271,8 @@ pub enum RuntimeFrame {
     /// harness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`
     /// (OSC 7501 records) on `state` frames after welcome. `dialog`: it relays
     /// [`PluginFrame::Dialog`] frames as Steery cards and answers with [`RuntimeFrame::Dialog`].
+    /// `call_details`: it takes protocol-28 rich [`LiveCall`] fields (`group`, `server`,
+    /// `detail`, `about`, `output`, `output_at`) on `state` frames after welcome.
     Welcome {
         door: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -281,6 +283,8 @@ pub enum RuntimeFrame {
         program_status: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dialog: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        call_details: bool,
     },
     /// The answer to a moment or a settle.
     Answer { id: String, ok: Spoken },
@@ -425,7 +429,7 @@ mod tests {
 
     #[test]
     fn runtime_welcome_ignores_unknown_additive_fields() {
-        let raw = r#"{"t":"welcome","door":1,"live":true,"program_status":true,"dialog":true,"future_flag":true,"future_obj":{"k":1}}"#;
+        let raw = r#"{"t":"welcome","door":1,"live":true,"program_status":true,"dialog":true,"call_details":true,"future_flag":true,"future_obj":{"k":1}}"#;
         let frame: RuntimeFrame = serde_json::from_str(raw).expect("parse welcome");
         assert_eq!(
             frame,
@@ -435,6 +439,7 @@ mod tests {
                 live: true,
                 program_status: true,
                 dialog: true,
+                call_details: true,
             }
         );
     }
@@ -447,10 +452,12 @@ mod tests {
             live: false,
             program_status: false,
             dialog: false,
+            call_details: false,
         };
         let encoded = serde_json::to_string(&welcome).expect("encode welcome");
         assert!(!encoded.contains("program_status"), "encoded: {encoded}");
         assert!(!encoded.contains("dialog"), "encoded: {encoded}");
+        assert!(!encoded.contains("call_details"), "encoded: {encoded}");
         let parsed: RuntimeFrame = serde_json::from_str(&encoded).expect("parse welcome");
         assert_eq!(parsed, welcome);
     }

@@ -1033,6 +1033,42 @@ pub fn said_in(protocol: u32, method: &str, value: &mut serde_json::Value) {
     }
 }
 
+/// Like [`said_in`], also applying per-method version downgrades for `method_version`
+/// ([`crate::method::agreed`]). For `mcp/list` version 1, folds `ambient` servers back into
+/// `servers` (deduplicated by `server` name) and removes `ambient`.
+pub fn said_in_method(
+    protocol: u32,
+    method_version: u32,
+    method: &str,
+    value: &mut serde_json::Value,
+) {
+    said_in(protocol, method, value);
+    if method == crate::method::MCP_LIST
+        && method_version < crate::method::MCP_LIST_AMBIENT
+        && let Some(fields) = value.as_object_mut()
+        && let Some(ambient) = fields.remove("ambient")
+        && let serde_json::Value::Array(ambient_items) = ambient
+        && !ambient_items.is_empty()
+    {
+        let servers = fields
+            .entry("servers")
+            .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+        if let serde_json::Value::Array(items) = servers {
+            for entry in ambient_items {
+                let name = entry.get("server").and_then(serde_json::Value::as_str);
+                let duplicate = name.is_some_and(|want| {
+                    items.iter().any(|existing| {
+                        existing.get("server").and_then(serde_json::Value::as_str) == Some(want)
+                    })
+                });
+                if !duplicate {
+                    items.push(entry);
+                }
+            }
+        }
+    }
+}
+
 /// Checks `value`, the params, result or notification of `method` that a side picked with
 /// `protocol` sent: the error names a field that `protocol` does not have (`turn/read`'s
 /// `refused` at 26, `start`'s `session_key` at 23, 24 and 25, `models`' `/models/*/access` at 23).
@@ -1043,6 +1079,26 @@ pub fn check_said(protocol: u32, method: &str, value: &serde_json::Value) -> Res
         )),
         None => Ok(()),
     }
+}
+
+/// Like [`check_said`], also enforcing per-method version bounds for `method_version`
+/// ([`crate::method::agreed`]).
+pub fn check_said_method(
+    protocol: u32,
+    method_version: u32,
+    method: &str,
+    value: &serde_json::Value,
+) -> Result<(), String> {
+    check_said(protocol, method, value)?;
+    if method == crate::method::MCP_LIST
+        && method_version < crate::method::MCP_LIST_AMBIENT
+        && has(value, "ambient")
+    {
+        return Err(format!(
+            "`{method}` at version {method_version} has no field `/ambient`"
+        ));
+    }
+    Ok(())
 }
 
 /// The first step of `path`, a pointer without its leading `/`, and the steps after it.
@@ -1348,5 +1404,40 @@ mod tests {
             init_25.said().unwrap().pointer("/harness/bare_tools"),
             Some(&serde_json::json!(true))
         );
+    }
+
+    #[test]
+    fn mcp_list_version_splits_or_folds_ambient() {
+        let listed = serde_json::json!({
+            "servers": [{"server": "steery", "url": "https://steery.dev/mcp"}],
+            "ambient": [
+                {"server": "github", "url": "https://api.githubcopilot.com/mcp"},
+                {"server": "steery", "url": "https://steery.dev/mcp"}
+            ],
+            "complete": false,
+            "watch": ["/tmp/mcp.json"]
+        });
+        assert_eq!(check_said_method(27, 2, crate::method::MCP_LIST, &listed), Ok(()));
+        assert_eq!(
+            check_said_method(27, 1, crate::method::MCP_LIST, &listed),
+            Err("`mcp/list` at version 1 has no field `/ambient`".into())
+        );
+
+        let mut v1 = listed.clone();
+        said_in_method(27, 1, crate::method::MCP_LIST, &mut v1);
+        assert_eq!(check_said_method(27, 1, crate::method::MCP_LIST, &v1), Ok(()));
+        assert!(v1.get("ambient").is_none());
+        assert_eq!(
+            v1["servers"],
+            serde_json::json!([
+                {"server": "steery", "url": "https://steery.dev/mcp"},
+                {"server": "github", "url": "https://api.githubcopilot.com/mcp"}
+            ])
+        );
+
+        let mut v2 = listed;
+        said_in_method(27, 2, crate::method::MCP_LIST, &mut v2);
+        assert_eq!(v2["servers"].as_array().unwrap().len(), 1);
+        assert_eq!(v2["ambient"].as_array().unwrap().len(), 2);
     }
 }

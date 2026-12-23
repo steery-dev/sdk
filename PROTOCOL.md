@@ -423,11 +423,17 @@ A driver answers the methods of its levels. A method that its facts rule out is 
 | `hook/read` | `{event, document, env}` | `{moment?: Moment}` |
 | `hook/answer` | `{event, document, env, answer: Answer}` | `{stdout, exit_code, append?: {path, text}}` |
 | `needs/give` (version 5) | `{need, way, values: {name: value}}` | `{done: {line, env?, unset?}}` or `{next: Way}`; refused `not-found`, `refused` (`unset`: version 15) |
-| `mcp/list` (version 4) | `{cwd?}` | `{servers: [{server, url?}], complete, watch: [path]}`; refused `no-binary`, `refused` |
+| `mcp/list` (version 4; method v2 in 28.1) | `{cwd?}` | `{servers: [{server, url?}], ambient?: [{server, url?}], complete, watch: [path]}`; refused `no-binary`, `refused` |
 
-**`mcp/list`** answers the MCP servers that the harness loads. Thus Steery can tell which
-conversation or machine reaches a service.
+**`mcp/list`** answers the MCP servers configured on the harness. Thus Steery can tell which
+conversation or machine reaches a service, and which host-local servers are only ambient.
 
+- On `mcp/list` version 2 (`steery_sdk::method::MCP_LIST_AMBIENT`), `servers` holds only MCP
+  servers reachable by Steery-managed turns on that harness (for bare-engine drivers that
+  isolate turns to the Steery gateway, only `steery`), while `ambient` holds host-local MCP
+  servers configured on the harness that Steery-managed turns strip or ignore.
+- On `mcp/list` version 1 (when either side declares version 1 or omits `methods`), `serve`
+  folds `ambient` back into `servers` and omits `ambient`.
 - Without `cwd`: the person's own servers, which every conversation loads.
 - With `cwd`: the servers that a conversation started in that folder loads, as the harness
   itself decides. These include the servers of its project files only where the harness
@@ -2099,7 +2105,9 @@ speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PR
   `server`, `detail`, `about`, `output`, `output_at`) and `LiveChild` (`detail`, `about`),
   plus `call_details: true` on the plugin door `welcome` (§4.3, §4.4). A driver that picked
   27 or older sends none (`steery_sdk::wire::said_in` strips them), and a plugin omits them
-  on `hello` and until `welcome` sets `call_details: true`.
+  on `hello` and until `welcome` sets `call_details: true`. `steery-sdk` 28.1 adds
+  `mcp/list` method version 2 (`ambient?: [{server, url?}]`, §4.1), negotiated via
+  `methods` without a new protocol number.
 - **Version 27** is version 26 with the reconciler's driver wire. A driver that picked 25 or
   26 gets and says none of it, and keeps the shapes of its version.
   - One Outcome (§8) for every refusal of every method, and for a failed turn

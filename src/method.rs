@@ -285,13 +285,27 @@ pub const DRIVER: &[&str] = &[
     PICK,
 ];
 
+/// Method version of [`MCP_LIST`] that splits managed-reachable `servers` from host-local
+/// `ambient` servers on [`wire::harness::McpServers`] (PROTOCOL.md §4.1). Drivers declaring
+/// version 2 return `servers` and `ambient`; [`crate::serve`] folds `ambient` back into
+/// `servers` and strips `ambient` when the runtime agreed on version 1.
+pub const MCP_LIST_AMBIENT: u32 = 2;
+
+/// The newest method version that this crate speaks for `name`.
+pub fn version(name: &str) -> u32 {
+    match name {
+        MCP_LIST => MCP_LIST_AMBIENT,
+        _ => 1,
+    }
+}
+
 /// The version of each method, and of [`OUTCOME`], that this crate speaks: what a runtime on
-/// it declares in `initialize` (PROTOCOL.md §3). Every one is version 1 in protocol 26.
+/// it declares in `initialize` (PROTOCOL.md §3).
 pub fn spoken() -> std::collections::BTreeMap<String, u32> {
     DRIVER
         .iter()
         .chain(&[OUTCOME])
-        .map(|name| ((*name).to_owned(), 1))
+        .map(|name| ((*name).to_owned(), version(name)))
         .collect()
 }
 

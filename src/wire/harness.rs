@@ -1510,12 +1510,22 @@ pub struct McpList {
 }
 
 /// The MCP servers a harness loads.
+///
+/// On `mcp/list` version 2 ([`crate::method::MCP_LIST_AMBIENT`]), `servers` holds only MCP
+/// servers reachable by Steery-managed turns on this harness, while `ambient` holds host-local
+/// MCP servers configured on the harness that Steery-managed turns strip or ignore. On version 1,
+/// [`crate::serve`] folds `ambient` back into `servers` and omits `ambient`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct McpServers {
-    /// Each one, by its name in the harness.
+    /// Each server reachable by a Steery-managed turn (`mcp/list` v2), or every server the
+    /// harness loads (`mcp/list` v1), by its name in the harness.
     pub servers: Vec<McpServer>,
+    /// Host-local ambient MCP servers configured on this harness that Steery-managed turns strip
+    /// or ignore (`mcp/list` v2). Omitted when empty and on `mcp/list` v1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ambient: Vec<McpServer>,
     /// False where servers can also come from places that the driver cannot read: plugins,
     /// the connectors of an account, configuration that an administrator manages.
     pub complete: bool,

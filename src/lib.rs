@@ -26,7 +26,7 @@ pub mod release;
 pub mod start;
 pub mod wire;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -374,8 +374,10 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
     let memo = Arc::new(Mutex::new(Memo::default()));
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut line = Vec::new();
-    // The version that the program picked, once it answered `initialize`.
+    // The version that the program picked, once it answered `initialize`, and the agreed method
+    // versions (PROTOCOL.md §3, method versions).
     let mut picked = None;
+    let mut agreed_methods: Arc<BTreeMap<String, u32>> = Arc::new(BTreeMap::new());
     // Every call still running: `shutdown` is answered once each has been.
     let mut calls = tokio::task::JoinSet::new();
     let mut shutdown = None;
@@ -465,10 +467,25 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
                 })?;
                 let mut initialized = program.initialize(&params, version)?;
                 initialized.protocol = version;
+                let agreed = if version >= crate::METHODS
+                    && let Some(harness) = &initialized.harness
+                {
+                    harness
+                        .methods
+                        .keys()
+                        .filter_map(|name| {
+                            method::agreed(&harness.methods, params.methods.as_ref(), name)
+                                .map(|ver| (name.clone(), ver))
+                        })
+                        .collect()
+                } else {
+                    BTreeMap::new()
+                };
                 let said = initialized
                     .said()
                     .map_err(|e| Error::Invalid(e.to_string()))?;
                 picked = Some(version);
+                agreed_methods = Arc::new(agreed);
                 protocol.store(version, Ordering::SeqCst);
                 Ok(said)
             });
@@ -477,14 +494,15 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
             continue;
         }
         let picked = picked.unwrap_or_default();
+        let method_version = agreed_methods.get(&method).copied().unwrap_or(1);
         let program = program.clone();
         let memo = memo.clone();
         let out = out.clone();
         calls.spawn(async move {
-            let answered = match wire::check_said(picked, &method, &params) {
+            let answered = match wire::check_said_method(picked, method_version, &method, &params) {
                 Err(why) => Err(Error::Invalid(why)),
                 Ok(()) => program.call(&method, params).await.map(|mut result| {
-                    wire::said_in(picked, &method, &mut result);
+                    wire::said_in_method(picked, method_version, &method, &mut result);
                     result
                 }),
             };

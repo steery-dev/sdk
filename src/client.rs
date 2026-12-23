@@ -195,14 +195,16 @@ impl Client {
         if unasked || undeclared {
             return Err(CallError::Unknown);
         }
+        let agreed = self.agreed(M::NAME).unwrap_or(1);
         let mut params =
             serde_json::to_value(params).map_err(|e| CallError::Invalid(e.to_string()))?;
         if let Some(picked) = self.protocol() {
-            wire::said_in(picked, M::NAME, &mut params);
+            wire::said_in_method(picked, agreed, M::NAME, &mut params);
         }
         let answer = self.call(M::NAME, params, M::BOUND).await?;
         if let Some(picked) = self.protocol() {
-            wire::check_said(picked, M::NAME, &answer).map_err(CallError::Invalid)?;
+            wire::check_said_method(picked, agreed, M::NAME, &answer)
+                .map_err(CallError::Invalid)?;
         }
         serde_json::from_value(answer).map_err(|e| CallError::Invalid(e.to_string()))
     }
@@ -828,6 +830,7 @@ mod tests {
             }
             crate::result(wire::harness::McpServers {
                 servers,
+                ambient: Vec::new(),
                 complete: true,
                 watch: vec!["/home/a/.lister/mcp.json".into()],
             })
@@ -1219,5 +1222,189 @@ mod tests {
             assert_eq!(seen.contains("asked host/status"), !new, "{seen}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_list_ambient_negotiates_v2_and_folds_on_v1() {
+        const SPLIT_PROGRAM: &str = "STEERY_SDK_TEST_MCP_SPLIT";
+
+        struct SplitLister;
+        impl crate::Program for SplitLister {
+            fn initialize(
+                &self,
+                _params: &wire::InitializeParams,
+                picked: u32,
+            ) -> Result<wire::Initialized, crate::Error> {
+                Ok(wire::Initialized {
+                    protocol: picked,
+                    program: wire::ProgramInfo {
+                        id: "splitter".parse().unwrap(),
+                        kind: wire::Kind::Harness,
+                        label: "Splitter".into(),
+                        short: "Sp".into(),
+                        release: "0.1.0".into(),
+                        tint: None,
+                        mark: None,
+                    },
+                    harness: Some(Box::new(wire::HarnessInfo {
+                        levels: vec![wire::Level::Observe],
+                        minimum: None,
+                        sign_in: None,
+                        knowing: "Splitter".into(),
+                        taste: None,
+                        lines: wire::Lines::Agent,
+                        hosted: Default::default(),
+                        transcript: None,
+                        identity: wire::Identity {
+                            executables: vec!["splitter".into()],
+                            package: None,
+                            session_variable: None,
+                            call_meta: None,
+                        },
+                        setup: wire::SetupFacts {
+                            skill: wire::SkillAt::Listed,
+                            cuts_tool_text: false,
+                            call_bound: None,
+                        },
+                        reader: None,
+                        facts: wire::HarnessFacts {
+                            by_file: false,
+                            resumes_in_place: false,
+                            forks_beside: false,
+                            keeps: wire::Keeps {
+                                model: false,
+                                thinking: false,
+                            },
+                            door: None,
+                            checks_idle: false,
+                            worktrees: false,
+                            acts: Vec::new(),
+                            touches: false,
+                        },
+                        hooks: Vec::new(),
+                        bare: true,
+                        bare_tools: true,
+                        preset: false,
+                        methods: [
+                            method::OUTCOME,
+                            method::SETUP_PLAN,
+                            method::SESSIONS_LIST,
+                            method::SESSIONS_LOCATE,
+                            method::MCP_LIST,
+                        ]
+                        .into_iter()
+                        .map(|name| (name.to_owned(), method::version(name)))
+                        .collect(),
+                    })),
+                    machine: None,
+                    settings: Vec::new(),
+                })
+            }
+
+            async fn call(&self, method: &str, params: Value) -> Result<Value, crate::Error> {
+                if method != method::MCP_LIST {
+                    return Err(crate::Error::Unknown);
+                }
+                let _: wire::harness::McpList = crate::params(params)?;
+                crate::result(wire::harness::McpServers {
+                    servers: vec![wire::harness::McpServer::new(
+                        "steery",
+                        Some("https://steery.dev/mcp"),
+                    )],
+                    ambient: vec![wire::harness::McpServer::new(
+                        "github",
+                        Some("https://api.githubcopilot.com/mcp"),
+                    )],
+                    complete: false,
+                    watch: vec!["/home/a/.splitter/mcp.json".into()],
+                })
+            }
+        }
+
+        if std::env::var_os(SPLIT_PROGRAM).is_some() {
+            let served = crate::serve(|_| SplitLister).await;
+            std::process::exit(i32::from(served.is_err()));
+        }
+
+        let spawn_splitter = || async {
+            let program = std::env::current_exe().unwrap();
+            let this = "client::tests::mcp_list_ambient_negotiates_v2_and_folds_on_v1";
+            Client::spawn(
+                Path::new("env"),
+                &[
+                    format!("{SPLIT_PROGRAM}=1"),
+                    program.display().to_string(),
+                    "--exact".into(),
+                    this.into(),
+                    "--nocapture".into(),
+                ],
+                None,
+            )
+            .await
+            .unwrap()
+        };
+
+        // 1. Runtime declaring `method::spoken()` (mcp/list v2): receives split servers + ambient.
+        let v2_client = spawn_splitter().await;
+        v2_client
+            .initialize(&wire::InitializeParams {
+                protocol: vec![crate::METHODS],
+                runtime: wire::Runtime {
+                    release: "7.1.0".into(),
+                    os: "linux".into(),
+                    arch: "x86_64".into(),
+                },
+                home: "/home/a".into(),
+                config: "/home/a/.config/steery".into(),
+                settings: Default::default(),
+                methods: Some(method::spoken()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(v2_client.agreed(method::MCP_LIST), Some(method::MCP_LIST_AMBIENT));
+        let split = v2_client
+            .ask::<method::McpList>(&wire::harness::McpList { cwd: None })
+            .await
+            .unwrap();
+        assert_eq!(split.servers.len(), 1);
+        assert_eq!(split.servers[0].server, "steery");
+        assert_eq!(split.ambient.len(), 1);
+        assert_eq!(split.ambient[0].server, "github");
+        v2_client.shutdown().await.unwrap();
+
+        // 2. Older runtime declaring mcp/list v1: `serve` folds `ambient` into `servers` and omits `ambient`.
+        let mut v1_methods = method::spoken();
+        v1_methods.insert(method::MCP_LIST.to_owned(), 1);
+        let v1_client = spawn_splitter().await;
+        v1_client
+            .initialize(&wire::InitializeParams {
+                protocol: vec![crate::METHODS],
+                runtime: wire::Runtime {
+                    release: "7.0.0".into(),
+                    os: "linux".into(),
+                    arch: "x86_64".into(),
+                },
+                home: "/home/a".into(),
+                config: "/home/a/.config/steery".into(),
+                settings: Default::default(),
+                methods: Some(v1_methods),
+            })
+            .await
+            .unwrap();
+        assert_eq!(v1_client.agreed(method::MCP_LIST), Some(1));
+        let raw_v1 = v1_client
+            .call(method::MCP_LIST, json!({}), Duration::from_secs(30))
+            .await
+            .unwrap();
+        assert!(raw_v1.get("ambient").is_none(), "v1 must omit ambient: {raw_v1}");
+        let folded = v1_client
+            .ask::<method::McpList>(&wire::harness::McpList { cwd: None })
+            .await
+            .unwrap();
+        assert_eq!(folded.servers.len(), 2);
+        assert_eq!(folded.servers[0].server, "steery");
+        assert_eq!(folded.servers[1].server, "github");
+        assert!(folded.ambient.is_empty());
+        v1_client.shutdown().await.unwrap();
     }
 }

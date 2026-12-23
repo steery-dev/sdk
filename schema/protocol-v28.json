@@ -4779,14 +4779,21 @@
     },
     "McpServers": {
       "additionalProperties": false,
-      "description": "The MCP servers a harness loads.",
+      "description": "The MCP servers a harness loads.\n\nOn `mcp/list` version 2 ([`crate::method::MCP_LIST_AMBIENT`]), `servers` holds only MCP\nservers reachable by Steery-managed turns on this harness, while `ambient` holds host-local\nMCP servers configured on the harness that Steery-managed turns strip or ignore. On version 1,\n[`crate::serve`] folds `ambient` back into `servers` and omits `ambient`.",
       "properties": {
+        "ambient": {
+          "description": "Host-local ambient MCP servers configured on this harness that Steery-managed turns strip\nor ignore (`mcp/list` v2). Omitted when empty and on `mcp/list` v1.",
+          "items": {
+            "$ref": "#/$defs/McpServer"
+          },
+          "type": "array"
+        },
         "complete": {
           "description": "False where servers can also come from places that the driver cannot read: plugins,\nthe connectors of an account, configuration that an administrator manages.",
           "type": "boolean"
         },
         "servers": {
-          "description": "Each one, by its name in the harness.",
+          "description": "Each server reachable by a Steery-managed turn (`mcp/list` v2), or every server the\nharness loads (`mcp/list` v1), by its name in the harness.",
           "items": {
             "$ref": "#/$defs/McpServer"
           },

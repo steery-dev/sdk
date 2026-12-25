@@ -790,11 +790,21 @@ mod tests {
 
     #[test]
     fn a_closed_socket_without_a_code_is_a_cut_and_a_missing_model_is_model_missing() {
-        let cut = classify("API Error: The socket connection was closed unexpectedly.", None, None);
+        let cut = classify(
+            "API Error: The socket connection was closed unexpectedly.",
+            None,
+            None,
+        );
         assert_eq!((cut.word, cut.layer), (Word::Offline, Layer::Transport));
         for (line, status) in [
-            ("404 {\"error\":{\"message\":\"model: claude-opus-9 not found\"}}", None),
-            ("The model `gpt-9` does not exist or you do not have access to it.", None),
+            (
+                "404 {\"error\":{\"message\":\"model: claude-opus-9 not found\"}}",
+                None,
+            ),
+            (
+                "The model `gpt-9` does not exist or you do not have access to it.",
+                None,
+            ),
             ("error: model_not_found", None),
             ("No such model here", Some(404)),
         ] {

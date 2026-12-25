@@ -19,6 +19,7 @@ mod classify;
 pub mod client;
 mod frame;
 pub mod listing;
+pub mod model_match;
 pub mod osc7501;
 pub mod refusal;
 pub mod release;

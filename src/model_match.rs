@@ -33,16 +33,25 @@ pub const THINKING_SCALE: [&[&str]; 7] = [
 pub const THINKING_WORD: &str = "thinking";
 
 /// Model family and variant/role qualifier tokens that distinguish a different model (with
-/// distinct capabilities or thinking selectors) from another model sharing the same vendor or
-/// family word: `gemini-pro-orchestrator-neon` != `gemini-4-neon`, `gemini-3.5-flash` !=
-/// `gemini-3.1-flash-lite`, `gpt-6-astra` != `gpt-6-astra-mini`, `claude-opus-5-5` !=
-/// `claude-opus-5-5-fast`. Vendor prefixes (`claude`, `gpt`, `gemini`, `anthropic`, `openai`,
-/// `google`) and release tags (`preview`, `latest`) are intentionally NOT listed so aliases
-/// like `opus-5.5` <-> `claude-opus-5-5` and `neon` <-> `gemini-4-neon` still match.
+/// distinct capabilities, wrapper modes, modalities, or thinking selectors) from another model
+/// sharing the same vendor or family word: `gemini-pro-orchestrator-neon` != `gemini-4-neon`,
+/// `gemini-3.5-flash` != `gemini-3.1-flash-lite`, `gpt-6-astra` != `gpt-6-astra-mini`,
+/// `claude-opus-5-5` != `claude-opus-5-5-fast`. Vendor prefixes (`claude`, `gpt`, `gemini`,
+/// `anthropic`, `openai`, `google`) and release tags (`preview`, `latest`, `custom`) are
+/// intentionally NOT listed so aliases like `opus-5.5` <-> `claude-opus-5-5` and `neon` <->
+/// `gemini-4-neon` still match.
 pub const DISTINCT_MODEL_WORDS: &[&str] = &[
+    // Wrapper / routing / multi-agent modes
     "orchestrator",
+    "router",
+    "agent",
+    "swarm",
+    // Size / speed / tier variants
     "mini",
     "nano",
+    "micro",
+    "tiny",
+    "small",
     "lite",
     "spark",
     "fast",
@@ -51,6 +60,18 @@ pub const DISTINCT_MODEL_WORDS: &[&str] = &[
     "pro",
     "ultra",
     "air",
+    // Modality / specialized task variants
+    "image",
+    "audio",
+    "voice",
+    "video",
+    "realtime",
+    "embed",
+    "embedding",
+    "search",
+    "research",
+    "vision",
+    // Distinct model families / roles
     "neon",
     "carbon",
     "argon",
@@ -334,14 +355,23 @@ pub fn same_model_liberal(a: &str, b: &str) -> bool {
 
 /// Whether `named` names `spelled`: the same model ([`same_model`]), or `named`'s normalized
 /// bare words in a contiguous run among `spelled`'s words (`opus` names `claude-opus-5-5`
-/// and `"Claude Opus 5.5"`, never `opus2`).
+/// and `"Claude Opus 5.5"`, never `opus2`), without crossing distinct model/variant qualifiers
+/// or conflicting numeric versions.
 pub fn names_spelling(named: &str, spelled: &str) -> bool {
     let wanted = normalized_tokens(bare_name(named));
-    !wanted.is_empty()
-        && (same_model(named, spelled)
-            || normalized_tokens(spelled)
-                .windows(wanted.len())
-                .any(|run| run == wanted.as_slice()))
+    if wanted.is_empty() {
+        return false;
+    }
+    if same_model(named, spelled) {
+        return true;
+    }
+    let (core_a, ver_a) = core_and_versions(named);
+    let (core_b, ver_b) = core_and_versions(spelled);
+    !has_unshared_distinct_word(&core_a, &core_b)
+        && versions_compatible(&ver_a, &ver_b)
+        && normalized_tokens(spelled)
+            .windows(wanted.len())
+            .any(|run| run == wanted.as_slice())
 }
 
 /// Resolve `wanted` liberally against a driver's reported [`Model`] catalog, returning the
@@ -420,6 +450,36 @@ mod tests {
             "gemini-3.5-flash",
             "gemini-3.5-flash-lite"
         ));
+        for qualifier in [
+            "router",
+            "agent",
+            "swarm",
+            "micro",
+            "tiny",
+            "small",
+            "image",
+            "audio",
+            "voice",
+            "video",
+            "realtime",
+            "embed",
+            "embedding",
+            "search",
+            "research",
+            "vision",
+        ] {
+            let qualified = format!("gemini-4-neon-{qualifier}");
+            assert!(
+                !same_model_liberal("gemini-4-neon", &qualified),
+                "expected qualifier {qualifier} to block liberal match"
+            );
+            assert!(
+                !names_spelling("gemini-4-neon", &qualified),
+                "expected qualifier {qualifier} to block names_spelling"
+            );
+        }
+        assert!(!names_spelling("claude-opus-4-1", "claude-opus-5-5"));
+        assert!(names_spelling("opus", "steery-claude/claude-opus-5-5"));
         assert!(same_model_liberal(
             "opus-5.5",
             "steery-claude/claude-opus-5-5"
@@ -442,6 +502,18 @@ mod tests {
             model(
                 "steery-google/gemini-pro-orchestrator-neon",
                 Some("Gemini Pro Orchestrator Neon"),
+            ),
+            model(
+                "steery-google/gemini-4-neon-router",
+                Some("Gemini 4 Neon Router"),
+            ),
+            model(
+                "steery-openai/gpt-6-astra-small",
+                Some("GPT-6 Astra Small"),
+            ),
+            model(
+                "steery-claude/claude-opus-5-5-vision",
+                Some("Claude Opus 5.5 Vision"),
             ),
         ];
         assert_eq!(resolve_in_models(&variants_only, "gpt-6-astra"), None);

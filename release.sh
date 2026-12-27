@@ -4,13 +4,43 @@
 #
 #   ./release.sh
 #
-# Needs a clean checkout of a commit on origin/main whose Cargo.toml names a new version, and
-# `steery` on PATH (or STEERY=/path/to/steery) signed in to the steery-dev workspace.
+# Needs a clean checkout of a commit on origin/main whose Cargo.toml names a new version,
+# rustup, and `steery` on PATH (or STEERY=/path/to/steery) signed in to the steery-dev workspace.
 set -euo pipefail
 
 [[ $# -eq 0 ]] || { echo "usage: $0" >&2; exit 2; }
 cd "$(git rev-parse --show-toplevel)"
 steery=${STEERY:-steery}
+
+# Resolve cargo through rustup and put its toolchain bin first on PATH so a Homebrew
+# cargo/rustc earlier in PATH never shadows the rustup toolchain.
+rustup_bin=""
+if [[ ${RUSTUP+x} ]]; then
+  if [[ -n "$RUSTUP" ]]; then
+    rustup_bin=$(command -v "$RUSTUP" 2>/dev/null || true)
+  fi
+elif ! rustup_bin=$(command -v rustup 2>/dev/null); then
+  for candidate in "${CARGO_HOME:-$HOME/.cargo}/bin/rustup" /opt/homebrew/opt/rustup/bin/rustup /usr/local/opt/rustup/bin/rustup; do
+    if [[ -x "$candidate" ]]; then
+      rustup_bin=$candidate
+      break
+    fi
+  done
+fi
+if [[ -z "$rustup_bin" ]]; then
+  echo "release.sh: rustup is missing; install rustup (https://rustup.rs)" >&2
+  exit 1
+fi
+if [[ -f rust-toolchain.toml ]]; then
+  unset RUSTUP_TOOLCHAIN
+fi
+unset CARGO RUSTC
+if ! cargo_bin=$("$rustup_bin" which cargo) || [[ -z "$cargo_bin" ]]; then
+  echo "release.sh: rustup could not resolve cargo" >&2
+  exit 1
+fi
+toolchain_bin=$(cd "$(dirname "$cargo_bin")" && pwd)
+export PATH="$toolchain_bin:$PATH"
 
 tag=v$(cargo pkgid | sed 's/.*[#@]//')
 commit=$(git rev-parse HEAD)

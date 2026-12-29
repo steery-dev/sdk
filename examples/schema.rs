@@ -251,6 +251,7 @@ fn main() {
         host::FsWrite,
         host::FsMkdir,
         host::FsRemove,
+        host::DesktopSession,
         host::HostStatus,
         host::Programs,
         host::Call,

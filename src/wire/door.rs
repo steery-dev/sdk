@@ -140,10 +140,7 @@ pub enum PluginFrame {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DialogPrompt {
     /// Pick one option from a list.
-    Select {
-        title: String,
-        options: Vec<String>,
-    },
+    Select { title: String, options: Vec<String> },
     /// Confirm yes or no.
     Confirm {
         title: String,

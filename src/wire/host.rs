@@ -204,6 +204,27 @@ pub struct Programs {
     pub missing: Vec<Missing>,
 }
 
+/// Graphical desktop / Mach bootstrap session identity of a macOS host.
+/// Absent on non-macOS hosts or when the host runs outside a Security session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DesktopSession {
+    /// macOS Security/Audit Session ID (`SessionGetInfo(callerSecuritySession)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_session: Option<u32>,
+    /// Whether this Security session has graphical (`WindowServer`) access.
+    #[serde(default)]
+    pub graphical: bool,
+    /// Start timestamp (Unix ms) of the newest `WindowServer` or user `loginwindow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_started_ms: Option<u64>,
+    /// OS username running the adapter / host session, used to match per-user `loginwindow`
+    /// and detached daemon ownership on local and joined Macs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+}
+
 /// What `host/status` answers (version 22, [`crate::HOST_STATUS`]): the load of the host
 /// now, measured on the host. The parameters are [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,6 +245,9 @@ pub struct HostStatus {
     pub cores: u16,
     /// `serve` reads the host as short of processor, memory or disk now.
     pub strained: bool,
+    /// Current graphical desktop / Mach bootstrap session on macOS hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_session: Option<DesktopSession>,
 }
 
 /// A program of the host that `serve` cannot start.

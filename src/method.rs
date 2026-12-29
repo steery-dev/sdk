@@ -168,6 +168,8 @@ requests! {
         seconds(5), [REFUSED];
     /// Signal a process (§5.1).
     ProcessSignal, PROCESS_SIGNAL = "process/signal": process::Signal => process::Sent, seconds(5), [];
+    /// The graphical desktop / Mach bootstrap session identity of the host (§5.1).
+    ProcessSession, PROCESS_SESSION = "process/session": wire::Empty => host::DesktopSession, seconds(5), [REFUSED];
     /// What installs the runtime as a service (§5.1).
     ServicePlan, SERVICE_PLAN = "service/plan": process::ServicePlan => process::Plan, seconds(10), [];
     /// The state of a service (§5.1).

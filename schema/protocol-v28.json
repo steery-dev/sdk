@@ -1067,6 +1067,34 @@
         }
       ]
     },
+    "DesktopSession": {
+      "additionalProperties": false,
+      "description": "Graphical desktop / Mach bootstrap session identity of a macOS host.\nAbsent on non-macOS hosts or when the host runs outside a Security session.",
+      "properties": {
+        "desktop_started_ms": {
+          "description": "Start timestamp (Unix ms) of the newest `WindowServer` or user `loginwindow`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "graphical": {
+          "default": false,
+          "description": "Whether this Security session has graphical (`WindowServer`) access.",
+          "type": "boolean"
+        },
+        "security_session": {
+          "description": "macOS Security/Audit Session ID (`SessionGetInfo(callerSecuritySession)`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "user": {
+          "description": "OS username running the adapter / host session, used to match per-user `loginwindow`\nand detached daemon ownership on local and joined Macs.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "Dial": {
       "additionalProperties": false,
       "description": "`host/dial`: open a connection on the host to a loopback port or a unix socket.",
@@ -3450,6 +3478,14 @@
           "maximum": 255,
           "minimum": 0,
           "type": "integer"
+        },
+        "desktop_session": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/DesktopSession"
+            }
+          ],
+          "description": "Current graphical desktop / Mach bootstrap session on macOS hosts."
         },
         "disk_free_gb": {
           "description": "The space that is free on that disk, in gigabytes.",
@@ -8228,6 +8264,9 @@
     },
     {
       "$ref": "#/$defs/Decision"
+    },
+    {
+      "$ref": "#/$defs/DesktopSession"
     },
     {
       "$ref": "#/$defs/Dial"

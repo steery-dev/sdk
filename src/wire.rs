@@ -1292,9 +1292,15 @@ mod tests {
         assert!(stripped.pointer("/state/calls/0/detail").is_none());
         assert!(stripped.pointer("/state/calls/0/group").is_none());
         assert!(stripped.pointer("/state/calls/0/output").is_none());
-        assert!(stripped.pointer("/state/calls/0/children/0/detail").is_none());
+        assert!(
+            stripped
+                .pointer("/state/calls/0/children/0/detail")
+                .is_none()
+        );
         assert_eq!(
-            stripped.pointer("/state/calls/0/tool").and_then(|v| v.as_str()),
+            stripped
+                .pointer("/state/calls/0/tool")
+                .and_then(|v| v.as_str()),
             Some("run_command")
         );
     }
@@ -1417,7 +1423,10 @@ mod tests {
             "complete": false,
             "watch": ["/tmp/mcp.json"]
         });
-        assert_eq!(check_said_method(27, 2, crate::method::MCP_LIST, &listed), Ok(()));
+        assert_eq!(
+            check_said_method(27, 2, crate::method::MCP_LIST, &listed),
+            Ok(())
+        );
         assert_eq!(
             check_said_method(27, 1, crate::method::MCP_LIST, &listed),
             Err("`mcp/list` at version 1 has no field `/ambient`".into())
@@ -1425,7 +1434,10 @@ mod tests {
 
         let mut v1 = listed.clone();
         said_in_method(27, 1, crate::method::MCP_LIST, &mut v1);
-        assert_eq!(check_said_method(27, 1, crate::method::MCP_LIST, &v1), Ok(()));
+        assert_eq!(
+            check_said_method(27, 1, crate::method::MCP_LIST, &v1),
+            Ok(())
+        );
         assert!(v1.get("ambient").is_none());
         assert_eq!(
             v1["servers"],

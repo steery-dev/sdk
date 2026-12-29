@@ -1361,7 +1361,10 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(v2_client.agreed(method::MCP_LIST), Some(method::MCP_LIST_AMBIENT));
+        assert_eq!(
+            v2_client.agreed(method::MCP_LIST),
+            Some(method::MCP_LIST_AMBIENT)
+        );
         let split = v2_client
             .ask::<method::McpList>(&wire::harness::McpList { cwd: None })
             .await
@@ -1396,7 +1399,10 @@ mod tests {
             .call(method::MCP_LIST, json!({}), Duration::from_secs(30))
             .await
             .unwrap();
-        assert!(raw_v1.get("ambient").is_none(), "v1 must omit ambient: {raw_v1}");
+        assert!(
+            raw_v1.get("ambient").is_none(),
+            "v1 must omit ambient: {raw_v1}"
+        );
         let folded = v1_client
             .ask::<method::McpList>(&wire::harness::McpList { cwd: None })
             .await

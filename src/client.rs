@@ -717,7 +717,6 @@ mod tests {
             _params: &wire::InitializeParams,
             protocol: u32,
         ) -> Result<wire::Initialized, crate::Error> {
-            self.changes.picked(protocol);
             Ok(wire::Initialized {
                 protocol,
                 program: wire::ProgramInfo {
@@ -944,7 +943,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(Some(&initialized.protocol), crate::PROTOCOLS.last());
-        assert!(initialized.protocol >= crate::LIST_CHANGES);
         assert_eq!(skill(&initialized), Some(wire::SkillAt::Listed));
         let first = lists
             .ask::<method::SessionsList>(&wire::harness::List::default())
@@ -1090,22 +1088,14 @@ mod tests {
 
             let capacity = client.ask::<method::Capacity>(&wire::Empty {}).await;
             if !new {
-                let said = match picked {
-                    24..=26 => json!({"models": [
-                        {"provider": "anthropic", "model": "opusplan", "thinking": [],
-                            "runs": ["opus", "sonnet"], "access": "maker"},
-                        {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
-                            "access": "third_party"},
-                        {"provider": "gateway", "model": "opus", "thinking": [],
-                            "access": "configured"},
-                    ], "watch": []}),
-                    _ => json!({"models": [
-                        {"provider": "anthropic", "model": "opusplan", "thinking": [],
-                            "runs": ["opus", "sonnet"]},
-                        {"provider": "copilot", "model": "claude-opus-4.5", "thinking": []},
-                        {"provider": "gateway", "model": "opus", "thinking": []},
-                    ], "watch": []}),
-                };
+                let said = json!({"models": [
+                    {"provider": "anthropic", "model": "opusplan", "thinking": [],
+                        "runs": ["opus", "sonnet"], "access": "maker"},
+                    {"provider": "copilot", "model": "claude-opus-4.5", "thinking": [],
+                        "access": "third_party"},
+                    {"provider": "gateway", "model": "opus", "thinking": [],
+                        "access": "configured"},
+                ], "watch": []});
                 let raw = client
                     .call(method::MODELS, json!({}), Duration::from_secs(30))
                     .await
@@ -1113,12 +1103,7 @@ mod tests {
                 assert_eq!(raw, said);
                 let models = client.ask::<method::Models>(&wire::Empty {}).await.unwrap();
                 assert_eq!(serde_json::to_value(models).unwrap(), said);
-                // What 24 says, said at 23: the client reads it as invalid.
-                let refused = match picked {
-                    24..=26 => Ok(()),
-                    _ => Err("`models` at protocol 23 has no field `/models/*/access`".to_owned()),
-                };
-                assert_eq!(wire::check_said(picked, method::MODELS, &every), refused);
+                assert_eq!(wire::check_said(picked, method::MODELS, &every), Ok(()));
             }
             let quota = client.ask::<method::Quota>(&wire::Empty {}).await;
             let models = client.ask::<method::Models>(&wire::Empty {}).await;
@@ -1146,12 +1131,12 @@ mod tests {
                 panic!("{odd:?}");
             };
             assert_eq!(gone.evidence.line, "no such conversation");
-            // A word that the reader does not know stays verbatim at 26; at 23, 24 and 25 it goes
-            // out as the method's catch-all.
+            // A word that the reader does not know stays verbatim from OUTCOMES on; at 25 and 26
+            // it goes out as `refused` and decodes as `Word::Unclassified`.
             let odd_word = if picked >= crate::OUTCOMES {
                 Word::Unknown("cosmic-ray".into())
             } else {
-                Word::Refused
+                Word::Unclassified
             };
             assert_eq!(odd.word, odd_word);
             assert_eq!(odd.layer, Layer::Unknown);
@@ -1211,7 +1196,7 @@ mod tests {
                 assert!(matches!(capacity, Err(CallError::Unknown)), "{capacity:?}");
                 assert_eq!(quota.unwrap(), Lister::quota());
                 assert!(models.is_ok(), "{models:?}");
-                assert_eq!((&gone.word, gone.layer), (&Word::NotFound, Layer::Session));
+                assert_eq!((&gone.word, gone.layer), (&Word::Gone, Layer::Session));
             }
             client.shutdown().await.unwrap();
             let seen = std::fs::read_to_string(&log).unwrap();

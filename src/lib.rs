@@ -40,8 +40,7 @@ use tokio::sync::mpsc;
 /// Each protocol version that this crate speaks, oldest first (PROTOCOL.md §10):
 ///
 /// - 25 is the floor (protocols 3–24 are retired): OSC 7501 program status records
-///   (`LiveState.statuses`, `Welcome.program_status`, and [`osc7501`]), with the words of 23
-///   ([`refusal::ONLY_23`]) and `models` / `quota`.
+///   (`LiveState.statuses`, `Welcome.program_status`, and [`osc7501`]), with `models` / `quota`.
 /// - 26 is 25 with `bare.tools` and `harness.bare_tools` for tool-less bare turns.
 /// - 27 is 26 with one typed outcome for every refusal and failed turn ([`refusal::Outcome`]),
 ///   `capacity` in place of `models` and `quota`, the methods that a driver declares, and
@@ -51,96 +50,8 @@ use tokio::sync::mpsc;
 ///   and `Welcome.call_details` on the plugin door.
 ///
 /// A program answers with the newest of these that the runtime offers. Each constant below
-/// names the version that added what it gates. The versions before 25 are no longer offered:
-/// their constants say only when a shape came.
+/// names the version that added what it gates.
 pub const PROTOCOLS: &[u32] = &[25, 26, 27, 28];
-
-/// The first version in which `say` has an `id` and `stop` can name one (PROTOCOL.md §4.2,
-/// §4.3). The runtime gives neither to a program that picked an older version.
-pub const SAY_IDS: u32 = 7;
-
-/// The first version in which `identity` can have `call_meta` (PROTOCOL.md §3.3). A driver
-/// that picked an older version gives no `call_meta`.
-pub const CALL_META: u32 = 8;
-
-/// The first version in which a harness can give `lines` and `hosted` (PROTOCOL.md §3.1).
-/// A driver that picked an older version gives neither.
-pub const LINES_HOSTED: u32 = 9;
-
-/// The first version in which `sessions/list` takes `after` and answers `cursor`, `after`
-/// and `gone` (PROTOCOL.md §4.1): an answer that gives only what changed since an earlier
-/// listing ([`listing`]). The runtime gives no `after` to a driver that picked an older
-/// version, and that driver answers none of the three.
-pub const LIST_CHANGES: u32 = 10;
-
-/// The first version in which a driver can say `facts.touches` and send `sessions/touched`
-/// (PROTOCOL.md §4.1). A driver that picked an older version does neither, and the runtime
-/// sweeps its conversations.
-pub const TOUCHES: u32 = 12;
-
-/// The first version in which a hook can say `keeps`: the standing scopes that its harness
-/// keeps (PROTOCOL.md §3.1). A driver that picked an older version leaves it absent, and the
-/// runtime offers both scopes.
-pub const KEEPS: u32 = 13;
-
-/// The first version in which a setup entry can be `yaml` (PROTOCOL.md §4.1). The runtime
-/// refuses the plan of a driver that picked an older version and plans one.
-pub const YAML: u32 = 14;
-
-/// The first version in which `setup/plan` takes `ask` and `done` can name `unset`
-/// (PROTOCOL.md §4.1). The runtime sends no `ask` to a driver that picked an older version,
-/// and that driver names no `unset`.
-pub const ASK: u32 = 15;
-
-/// The first version in which a harness can say `bare` and `start` can carry `bare`
-/// (PROTOCOL.md §3.1, §4.2). A driver that picked an older version says no `bare`, and the
-/// runtime sends it none.
-pub const BARE: u32 = 16;
-
-/// The first version in which a hook can say `room`, `setup` says `skill` in place of
-/// `reads_skills`, a hook can be `sub_agent_end` or `compacting`, and a moment can carry
-/// `forked_from` (PROTOCOL.md §3.1, §4.1). A driver that picked an older version says none
-/// of them ([`wire::Initialized::said`] writes `reads_skills` for it), and the runtime sends
-/// it none.
-pub const WORDS: u32 = 17;
-
-/// The first version in which `models` can say `signed_in_at`: when the harness's own
-/// account last signed in here (PROTOCOL.md §4.2). A driver that picked an older version says
-/// none, and the runtime dates a login by the first listing that said `signed_in`.
-pub const SIGNED_IN_AT: u32 = 18;
-
-/// The first version in which `call_ended` can say `error`: a failed call's failure as its
-/// tool said it, without the harness's own words round it and uncut (PROTOCOL.md §4.1). A
-/// driver that picked an older version says none, and the runtime reads the call's `tool`
-/// words.
-pub const CALL_ERROR: u32 = 19;
-
-/// The first version in which a harness can say `taste`: how an agent works best in it, which
-/// Steery's skill says after Steery's own taste (PROTOCOL.md §3.1). A driver that picked an
-/// older version says none ([`wire::Initialized::said`] drops it).
-pub const TASTE: u32 = 21;
-
-/// The first version in which a driver answers `quota`: what the accounts of its harness have
-/// left (PROTOCOL.md §4.2). The runtime sends it only to a driver that picked this version
-/// or a newer one ([`client::Client::ask`] does not send it to an older pick).
-pub const QUOTA: u32 = 22;
-
-/// The first version in which `steery host serve` answers `host/status`: the load of its host
-/// (PROTOCOL.md §6.5). A `serve` that does not know it answers -32601, and control then reads
-/// no load for that host: control does not check this version before it asks.
-pub const HOST_STATUS: u32 = 22;
-
-/// The first version in which a model that `models` lists can say `runs`: the models that an
-/// alias runs (PROTOCOL.md §4.2). A driver that picked an older version says none ([`serve`]
-/// drops it, and [`wire::check_said`] reads it as invalid), and the runtime reads each model
-/// as running itself.
-pub const MODEL_RUNS: u32 = 23;
-
-/// The first version in which a model that `models` lists can say `access`: whose road the
-/// harness reaches it by (PROTOCOL.md §4.2). A driver that picked an older version says none
-/// ([`serve`] drops it, and [`wire::check_said`] reads it as invalid), and the runtime knows
-/// nothing of the road.
-pub const MODEL_ACCESS: u32 = 24;
 
 /// The first version in which `LiveState` can carry OSC 7501 program status records
 /// (`LiveState.statuses`, PROTOCOL.md §4.3). A driver that picked an older version says none

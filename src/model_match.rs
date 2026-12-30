@@ -208,10 +208,7 @@ pub fn strip_model_suffix(model: &str) -> &str {
     let bare = bare_name(model);
     let prefix_len = model.len() - bare.len();
     let mut trimmed = bare;
-    loop {
-        let Some((base, suffix)) = trimmed.rsplit_once(['-', ':']) else {
-            break;
-        };
+    while let Some((base, suffix)) = trimmed.rsplit_once(['-', ':']) {
         if base.is_empty()
             || (level_word(suffix).is_none() && !suffix.eq_ignore_ascii_case(THINKING_WORD))
         {

@@ -1,13 +1,11 @@
 //! `sessions/list` answers that give only what changed since an earlier listing
-//! (PROTOCOL.md §4.1, version [`crate::LIST_CHANGES`]). A driver makes them with
-//! [`Changes`], and the runtime reads each one back into the whole listing with
-//! [`Listed::then`].
+//! (PROTOCOL.md §4.1). A driver makes them with [`Changes`], and the runtime reads each one
+//! back into the whole listing with [`Listed::then`].
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::wire::harness::{Listed, Session};
@@ -18,15 +16,12 @@ use crate::wire::harness::{Listed, Session};
 const KEEPS: usize = 4;
 
 /// The listings that a driver answered, by their cursors: what it needs to give the next
-/// call only what changed. A driver keeps one for the life of its process, says the
-/// protocol that it picked ([`Changes::picked`]), and gives it each whole listing
-/// ([`Changes::answer`]).
+/// call only what changed. A driver keeps one for the life of its process and gives it each
+/// whole listing ([`Changes::answer`]).
 pub struct Changes {
     /// This process's own part of each cursor, so that a driver that started again never
     /// reads a cursor of the process before it.
     run: String,
-    /// The protocol that the driver picked; 0 until it says.
-    protocol: AtomicU32,
     kept: Mutex<Kept>,
 }
 
@@ -50,27 +45,17 @@ impl Default for Changes {
             .map_or(0, |since| since.as_nanos());
         Self {
             run: format!("{:x}-{started:x}", std::process::id()),
-            protocol: AtomicU32::new(0),
             kept: Mutex::default(),
         }
     }
 }
 
 impl Changes {
-    /// The protocol that the driver picked in `initialize`.
-    pub fn picked(&self, protocol: u32) {
-        self.protocol.store(protocol, Ordering::SeqCst);
-    }
-
     /// The answer to a `sessions/list` with `after`, from `whole`, everything that the driver
-    /// lists now for that call. From version [`crate::LIST_CHANGES`] on, the answer names
-    /// itself by a cursor. Where `after` names a listing that this keeps, the answer gives
-    /// only what changed since it; otherwise it gives everything. Before that version, or
-    /// before the driver said what it picked, it is `whole`, as it is.
+    /// lists now for that call. The answer names itself by a cursor. Where `after` names a
+    /// listing that this keeps, the answer gives only what changed since it; otherwise it
+    /// gives everything.
     pub fn answer(&self, after: Option<&str>, whole: Listed) -> Listed {
-        if self.protocol.load(Ordering::SeqCst) < crate::LIST_CHANGES {
-            return whole;
-        }
         let now = Seen {
             sessions: whole
                 .sessions

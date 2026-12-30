@@ -77,7 +77,7 @@ pub enum PluginFrame {
     /// A turn that the copy itself ran ended.
     Settle {
         id: String,
-        /// How the turn ended (version 17, [`crate::WORDS`]). Absent: the plugin does not say.
+        /// How the turn ended. Absent: the plugin does not say.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outcome: Option<TurnState>,
         /// The plugin already continued this turn once.
@@ -268,7 +268,7 @@ pub enum RuntimeFrame {
     /// harness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`
     /// (OSC 7501 records) on `state` frames after welcome. `dialog`: it relays
     /// [`PluginFrame::Dialog`] frames as Steery cards and answers with [`RuntimeFrame::Dialog`].
-    /// `call_details`: it takes protocol-28 rich [`LiveCall`] fields (`group`, `server`,
+    /// `call_details`: it takes protocol-28 rich [`super::harness::LiveCall`] fields (`group`, `server`,
     /// `detail`, `about`, `output`, `output_at`) on `state` frames after welcome.
     Welcome {
         door: u32,

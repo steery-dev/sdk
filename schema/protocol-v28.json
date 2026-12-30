@@ -16,7 +16,7 @@
       ]
     },
     "Access": {
-      "description": "Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]): how the\nroad relates to the company that made the model. Exactly one value fits each road. Only\nthe harness knows which of its providers is which, so its driver says it.",
+      "description": "Whose road a harness reaches a model by: how the\nroad relates to the company that made the model. Exactly one value fits each road. Only\nthe harness knows which of its providers is which, so its driver says it.",
       "oneOf": [
         {
           "const": "maker",
@@ -646,7 +646,7 @@
               "$ref": "#/$defs/Access"
             }
           ],
-          "description": "Whose road the harness reaches the model by, as `models` says it at 24\n([`crate::MODEL_ACCESS`]). Absent: the driver cannot tell."
+          "description": "Whose road the harness reaches the model by. Absent: the driver cannot tell."
         },
         "cost": {
           "description": "US dollars per million input tokens.",
@@ -1730,7 +1730,7 @@
               "type": "integer"
             },
             "error": {
-              "description": "Version 19 ([`crate::CALL_ERROR`]): where `ok` is false, the failure as the\ncall's tool said it, read from the harness's record. It is the result's text\nwithout what the harness wrote round it (a prefix of its own, the arguments it\nechoed back, its docs of the tool, a person's words), with each line the harness\ncut made whole where the harness kept a whole copy. Where the harness refused the call before its tool ran (a\nperson's denial), it is the harness's own line that says so, without the person's\nwords. Absent where the driver cannot tell those apart, where `ok` is true, and in\nan older version: the runtime then reads the `tool` words of the call.",
+              "description": "Where `ok` is false, the failure as the\ncall's tool said it, read from the harness's record. It is the result's text\nwithout what the harness wrote round it (a prefix of its own, the arguments it\nechoed back, its docs of the tool, a person's words), with each line the harness\ncut made whole where the harness kept a whole copy. Where the harness refused the call before its tool ran (a\nperson's denial), it is the harness's own line that says so, without the person's\nwords. Absent where the driver cannot tell those apart, where `ok` is true, and in\nan older version: the runtime then reads the `tool` words of the call.",
               "type": "string"
             },
             "id": {
@@ -2387,7 +2387,7 @@
       "type": "object"
     },
     "Format": {
-      "description": "The format of a setup file. `yaml` is from version 14 ([`crate::YAML`]).",
+      "description": "The format of a setup file.",
       "enum": [
         "json",
         "toml",
@@ -2675,7 +2675,7 @@
                   "type": "string"
                 },
                 "unset": {
-                  "description": "Variables that an earlier `done` gave and that the runtime no longer keeps for\nthis harness: those of another way that would outrank this one. Version 15\n([`crate::ASK`]): empty for a driver that picked an older version.",
+                  "description": "Variables that an earlier `done` gave and that the runtime no longer keeps for\nthis harness: those of another way that would outrank this one.",
                   "items": {
                     "type": "string"
                   },
@@ -2790,7 +2790,7 @@
           "type": "boolean"
         },
         "touches": {
-          "description": "The driver sends `sessions/touched` for every conversation that changes. The runtime\nthen reads its conversations only when touched, and sweeps none of them (§4.1). A\ndriver that picked a version older than [`crate::TOUCHES`] leaves it false.",
+          "description": "The driver sends `sessions/touched` for every conversation that changes. The runtime\nthen reads its conversations only when touched, and sweeps none of them (§4.1).",
           "type": "boolean"
         },
         "worktrees": {
@@ -2814,7 +2814,7 @@
       "description": "A driver's harness, as `initialize` states it (§3.1).",
       "properties": {
         "bare": {
-          "description": "The driver maps `start`'s `bare` (version 16, [`crate::BARE`]). The runtime sends `bare`\nonly to a driver that says so. A driver that picked an older version says false.",
+          "description": "The driver maps `start`'s `bare`. The runtime sends `bare`\nonly to a driver that says so.",
           "type": "boolean"
         },
         "bare_tools": {
@@ -2897,7 +2897,7 @@
           "type": "string"
         },
         "taste": {
-          "description": "How an agent works best in this harness, in a few short rules (version 21,\n[`crate::TASTE`]). Steery's skill says it after Steery's own taste, the same words in\nevery session of the harness. Absent: none.",
+          "description": "How an agent works best in this harness, in a few short rules. Steery's skill says it\nafter Steery's own taste, the same words in\nevery session of the harness. Absent: none.",
           "type": "string"
         },
         "transcript": {
@@ -3090,7 +3090,7 @@
           "type": "string"
         },
         "keeps": {
-          "description": "At a `permission` moment of this event: which of `always: \"tool\"` and\n`always: \"everything\"` the harness keeps for the rest of the session. The runtime\noffers a person only these, beside the moment's own suggestions. Absent: both. A\ndriver that picked a version older than [`crate::KEEPS`] leaves it absent.",
+          "description": "At a `permission` moment of this event: which of `always: \"tool\"` and\n`always: \"everything\"` the harness keeps for the rest of the session. The runtime\noffers a person only these, beside the moment's own suggestions. Absent: both.",
           "items": {
             "$ref": "#/$defs/Kept"
           },
@@ -3101,7 +3101,7 @@
           "description": "What the moment is."
         },
         "room": {
-          "description": "The characters of one paragraph from this hook that the harness keeps whole: the\nruntime fits its paragraph in them (version 17, [`crate::WORDS`]). Absent: unbounded.",
+          "description": "The characters of one paragraph from this hook that the harness keeps whole: the\nruntime fits its paragraph in them. Absent: unbounded.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -3242,12 +3242,12 @@
         },
         {
           "const": "sub_agent_end",
-          "description": "A sub-agent ended (version 17, [`crate::WORDS`]).",
+          "description": "A sub-agent ended.",
           "type": "string"
         },
         {
           "const": "compacting",
-          "description": "The harness is about to summarise the context. Its paragraph is the harness's\ninstruction for the summary (version 17, [`crate::WORDS`]).",
+          "description": "The harness is about to summarise the context. Its paragraph is the harness's\ninstruction for the summary.",
           "type": "string"
         },
         {
@@ -3463,7 +3463,7 @@
     },
     "HostStatus": {
       "additionalProperties": false,
-      "description": "What `host/status` answers (version 22, [`crate::HOST_STATUS`]): the load of the host\nnow, measured on the host. The parameters are [`super::Empty`].",
+      "description": "What `host/status` answers: the load of the host\nnow, measured on the host. The parameters are [`super::Empty`].",
       "properties": {
         "cores": {
           "description": "The number of logical processors.",
@@ -3829,7 +3829,7 @@
       "type": "object"
     },
     "Kept": {
-      "description": "A standing scope that a harness keeps for the rest of the session, where a person\nallows a call with it (§4.1, version [`crate::KEEPS`]).",
+      "description": "A standing scope that a harness keeps for the rest of the session, where a person\nallows a call with it (§4.1).",
       "oneOf": [
         {
           "const": "tool",
@@ -4897,7 +4897,7 @@
               "$ref": "#/$defs/Access"
             }
           ],
-          "description": "Whose road the harness reaches the model by, as the harness's own configuration says\nit. Absent where the driver cannot tell, which the server reads as no own access, and\nfrom a driver that picked a version older than 24 ([`crate::MODEL_ACCESS`])."
+          "description": "Whose road the harness reaches the model by, as the harness's own configuration says\nit. Absent where the driver cannot tell, which the server reads as no own access."
         },
         "cost": {
           "description": "US dollars per million input tokens.",
@@ -4917,7 +4917,7 @@
           "type": "string"
         },
         "runs": {
-          "description": "Where the model is an alias, the models that it runs, each in the harness's own word\nfor that model or its family (`opusplan`: `opus` and `sonnet`). Empty: it runs itself.\nEmpty from a driver that picked a version older than 23 ([`crate::MODEL_RUNS`]).",
+          "description": "Where the model is an alias, the models that it runs, each in the harness's own word\nfor that model or its family (`opusplan`: `opus` and `sonnet`). Empty: it runs itself.",
           "items": {
             "type": "string"
           },
@@ -4953,7 +4953,7 @@
           "type": "boolean"
         },
         "signed_in_at": {
-          "description": "When the harness's own account last signed in here, as the harness keeps it: when\nits credentials were last written. Only with `signed_in: true`. Absent where the driver\ncannot tell, and from a driver that picked a version older than 18\n([`crate::SIGNED_IN_AT`]).",
+          "description": "When the harness's own account last signed in here, as the harness keeps it: when\nits credentials were last written. Only with `signed_in: true`. Absent where the driver\ncannot tell.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -5029,7 +5029,7 @@
           "description": "At a `turn_end` whose `outcome` is `failed`: the cause, where the harness gives it."
         },
         "forked_from": {
-          "description": "At a `session_start` that forks: the id of the conversation it forked from (version 17,\n[`crate::WORDS`]).",
+          "description": "At a `session_start` that forks: the id of the conversation it forked from.",
           "type": "string"
         },
         "model": {
@@ -5603,7 +5603,7 @@
                   "$ref": "#/$defs/TurnState"
                 }
               ],
-              "description": "How the turn ended (version 17, [`crate::WORDS`]). Absent: the plugin does not say."
+              "description": "How the turn ended. Absent: the plugin does not say."
             },
             "parked": {
               "description": "Unread, as `asked`.",
@@ -6181,7 +6181,7 @@
     },
     "Quota": {
       "additionalProperties": false,
-      "description": "`quota`: what the accounts of the harness have left (versions 22 to 24,\n[`crate::QUOTA`]: 26 says [`super::capacity::Capacity`]). Its parameters are\n[`super::Empty`].",
+      "description": "`quota`: what the accounts of the harness have left (pre-27: 27+ says\n[`super::capacity::Capacity`]). Its parameters are\n[`super::Empty`].",
       "properties": {
         "groups": {
           "description": "One entry for each quota group that the driver can say. Empty: the driver can say\nnone.",
@@ -6630,7 +6630,7 @@
       "description": "A frame the runtime sends. Unknown fields are ignored so additive fields stay forward-compatible.",
       "oneOf": [
         {
-          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`\n(OSC 7501 records) on `state` frames after welcome. `dialog`: it relays\n[`PluginFrame::Dialog`] frames as Steery cards and answers with [`RuntimeFrame::Dialog`].\n`call_details`: it takes protocol-28 rich [`LiveCall`] fields (`group`, `server`,\n`detail`, `about`, `output`, `output_at`) on `state` frames after welcome.",
+          "description": "The runtime accepted the hello. `entries`: this runtime takes the records of the\nharness. `live`: it takes `live` frames. `program_status`: it takes `LiveState.statuses`\n(OSC 7501 records) on `state` frames after welcome. `dialog`: it relays\n[`PluginFrame::Dialog`] frames as Steery cards and answers with [`RuntimeFrame::Dialog`].\n`call_details`: it takes protocol-28 rich [`super::harness::LiveCall`] fields (`group`, `server`,\n`detail`, `about`, `output`, `output_at`) on `state` frames after welcome.",
           "properties": {
             "call_details": {
               "type": "boolean"
@@ -7112,7 +7112,7 @@
     },
     "SessionsTouched": {
       "additionalProperties": false,
-      "description": "`sessions/touched`: a notification that a driver whose facts say `touches` sends without\na request, one for each change that it saw (version [`crate::TOUCHES`]).",
+      "description": "`sessions/touched`: a notification that a driver whose facts say `touches` sends without\na request, one for each change that it saw.",
       "properties": {
         "external_ids": {
           "description": "The conversations whose thread, or a thread of one of whose sub-agents, changed.\n[`SessionsTouched::EVERY`] names every conversation that the driver listed.",
@@ -7161,7 +7161,7 @@
       "description": "`setup/plan`: what the runtime writes to configure the harness for Steery.",
       "properties": {
         "ask": {
-          "description": "The ids of needs that the person asked to give again on this host, though the\nharness has them (a sign-in to change). The driver plans each one that it can give\nagain. Version 15 ([`crate::ASK`]): empty for a driver that picked an older version.",
+          "description": "The ids of needs that the person asked to give again on this host, though the\nharness has them (a sign-in to change). The driver plans each one that it can give\nagain.",
           "items": {
             "type": "string"
           },
@@ -7227,7 +7227,7 @@
         },
         "skill": {
           "$ref": "#/$defs/SkillAt",
-          "description": "How the agent gets Steery's skill (version 17, [`crate::WORDS`]). A driver on version 16\nor older sends `reads_skills: bool` in its place, read here: true is `listed`, false is\n`handshake`."
+          "description": "How the agent gets Steery's skill (PROTOCOL.md §3.1)."
         }
       },
       "required": [
@@ -7440,7 +7440,7 @@
               "$ref": "#/$defs/Bare"
             }
           ],
-          "description": "Start or continue the conversation bare (version 16, [`crate::BARE`]). The runtime sends\nit only to a driver that says `HarnessInfo.bare`. Absent: the harness starts as it\nalways does."
+          "description": "Start or continue the conversation bare. The runtime sends\nit only to a driver that says `HarnessInfo.bare`. Absent: the harness starts as it\nalways does."
         },
         "cwd": {
           "description": "The folder it runs in.",

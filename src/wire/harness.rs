@@ -34,18 +34,17 @@ pub struct Hook {
     pub env: Vec<String>,
     /// At a `permission` moment of this event: which of `always: "tool"` and
     /// `always: "everything"` the harness keeps for the rest of the session. The runtime
-    /// offers a person only these, beside the moment's own suggestions. Absent: both. A
-    /// driver that picked a version older than [`crate::KEEPS`] leaves it absent.
+    /// offers a person only these, beside the moment's own suggestions. Absent: both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keeps: Option<Vec<Kept>>,
     /// The characters of one paragraph from this hook that the harness keeps whole: the
-    /// runtime fits its paragraph in them (version 17, [`crate::WORDS`]). Absent: unbounded.
+    /// runtime fits its paragraph in them. Absent: unbounded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<u32>,
 }
 
 /// A standing scope that a harness keeps for the rest of the session, where a person
-/// allows a call with it (§4.1, version [`crate::KEEPS`]).
+/// allows a call with it (§4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -79,10 +78,10 @@ pub enum HookKind {
     Notification,
     /// A sub-agent starts: no claim about a turn.
     SubAgentStart,
-    /// A sub-agent ended (version 17, [`crate::WORDS`]).
+    /// A sub-agent ended.
     SubAgentEnd,
     /// The harness is about to summarise the context. Its paragraph is the harness's
-    /// instruction for the summary (version 17, [`crate::WORDS`]).
+    /// instruction for the summary.
     Compacting,
     /// The model of the conversation changed. This moment makes no claim about a turn, or
     /// about other state of the conversation.
@@ -147,7 +146,7 @@ pub struct Setup {
     pub trusts: Vec<PathBuf>,
     /// The ids of needs that the person asked to give again on this host, though the
     /// harness has them (a sign-in to change). The driver plans each one that it can give
-    /// again. Version 15 ([`crate::ASK`]): empty for a driver that picked an older version.
+    /// again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ask: Vec<String>,
 }
@@ -283,8 +282,7 @@ pub enum Given {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         env: BTreeMap<String, String>,
         /// Variables that an earlier `done` gave and that the runtime no longer keeps for
-        /// this harness: those of another way that would outrank this one. Version 15
-        /// ([`crate::ASK`]): empty for a driver that picked an older version.
+        /// this harness: those of another way that would outrank this one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         unset: Vec<String>,
     },
@@ -342,7 +340,7 @@ pub struct Entry {
     pub carries: Vec<Part>,
 }
 
-/// The format of a setup file. `yaml` is from version 14 ([`crate::YAML`]).
+/// The format of a setup file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -637,7 +635,7 @@ pub enum Event {
         /// Empty where this call waited on none, and in an older version.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         waited: Vec<String>,
-        /// Version 19 ([`crate::CALL_ERROR`]): where `ok` is false, the failure as the
+        /// Where `ok` is false, the failure as the
         /// call's tool said it, read from the harness's record. It is the result's text
         /// without what the harness wrote round it (a prefix of its own, the arguments it
         /// echoed back, its docs of the tool, a person's words), with each line the harness
@@ -1031,8 +1029,7 @@ pub struct Moment {
     /// the prompt came from elsewhere: a background agent that reports, a scheduled loop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// At a `session_start` that forks: the id of the conversation it forked from (version 17,
-    /// [`crate::WORDS`]).
+    /// At a `session_start` that forks: the id of the conversation it forked from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<String>,
     /// The share of the context window left, 0 to 1.
@@ -1364,8 +1361,7 @@ pub struct Models {
     pub signed_in: Option<bool>,
     /// When the harness's own account last signed in here, as the harness keeps it: when
     /// its credentials were last written. Only with `signed_in: true`. Absent where the driver
-    /// cannot tell, and from a driver that picked a version older than 18
-    /// ([`crate::SIGNED_IN_AT`]).
+    /// cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signed_in_at: Option<u64>,
 }
@@ -1400,17 +1396,15 @@ pub struct Model {
     pub cost: Option<f64>,
     /// Where the model is an alias, the models that it runs, each in the harness's own word
     /// for that model or its family (`opusplan`: `opus` and `sonnet`). Empty: it runs itself.
-    /// Empty from a driver that picked a version older than 23 ([`crate::MODEL_RUNS`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs: Vec<String>,
     /// Whose road the harness reaches the model by, as the harness's own configuration says
-    /// it. Absent where the driver cannot tell, which the server reads as no own access, and
-    /// from a driver that picked a version older than 24 ([`crate::MODEL_ACCESS`]).
+    /// it. Absent where the driver cannot tell, which the server reads as no own access.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<Access>,
 }
 
-/// Whose road a harness reaches a model by (version 24, [`crate::MODEL_ACCESS`]): how the
+/// Whose road a harness reaches a model by: how the
 /// road relates to the company that made the model. Exactly one value fits each road. Only
 /// the harness knows which of its providers is which, so its driver says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1431,8 +1425,8 @@ pub enum Access {
     ThirdParty,
 }
 
-/// `quota`: what the accounts of the harness have left (versions 22 to 24,
-/// [`crate::QUOTA`]: 26 says [`super::capacity::Capacity`]). Its parameters are
+/// `quota`: what the accounts of the harness have left (pre-27: 27+ says
+/// [`super::capacity::Capacity`]). Its parameters are
 /// [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1614,7 +1608,7 @@ pub struct Start {
     /// Folders outside `cwd` that the turn reads.
     #[serde(default)]
     pub reads: Vec<PathBuf>,
-    /// Start or continue the conversation bare (version 16, [`crate::BARE`]). The runtime sends
+    /// Start or continue the conversation bare. The runtime sends
     /// it only to a driver that says `HarnessInfo.bare`. Absent: the harness starts as it
     /// always does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2089,7 +2083,7 @@ pub struct SessionChanged {
 }
 
 /// `sessions/touched`: a notification that a driver whose facts say `touches` sends without
-/// a request, one for each change that it saw (version [`crate::TOUCHES`]).
+/// a request, one for each change that it saw.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

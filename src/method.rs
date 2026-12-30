@@ -8,8 +8,17 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::refusal;
+use crate::refusal::{
+    MODEL_MISSING, NO_ANSWER, NO_BINARY, NO_DOOR, NO_PLACE, NOT_STOPPED, OFFLINE, OTHER_TURN,
+    SELECTION_UNSUPPORTED, START_FAILED,
+};
 use crate::wire::{self, capacity, harness, host, hosts, process};
+
+// Legacy pre-27 wire refusal words retained only for `Method::REFUSES` downgrade tables on
+// protocol 25/26 peers.
+const HARNESS_BUSY: &str = "harness-busy";
+const NOT_FOUND: &str = "not-found";
+const REFUSED: &str = "refused";
 
 /// A request of the protocol.
 pub trait Method {
@@ -21,7 +30,7 @@ pub trait Method {
     /// The refusal words that the request can answer with under protocols 23, 24 and 25
     /// (PROTOCOL.md §4–§6, §8). A refusal with one of these words is an answer that 23, 24 and 25
     /// allow for this request. Any other refusal is a fault of the program. From 26 on, every
-    /// request can refuse with any word of [`refusal::ALL`].
+    /// request can refuse with any word of [`crate::refusal::ALL`].
     const REFUSES: &'static [&'static str];
     /// The first protocol version that has the request (PROTOCOL.md §10). A runtime sends it
     /// only to a program that picked this version or a newer one.
@@ -58,7 +67,7 @@ macro_rules! requests {
             impl Method for $marker {
                 const NAME: &'static str = $name;
                 const BOUND: Duration = $bound;
-                const REFUSES: &'static [&'static str] = &[$(refusal::$refuses),*];
+                const REFUSES: &'static [&'static str] = &[$($refuses),*];
                 $(const SINCE: u32 = $since;)?
                 $(const UNTIL: u32 = $until;)?
                 type Params = $params;
@@ -336,7 +345,7 @@ pub fn carried(name: &str) -> Option<Duration> {
 /// A notification that a driver with its own door sends without a request (§4.3).
 pub const SESSION_CHANGED: &str = "session/changed";
 /// A notification that a driver whose facts say `touches` sends without a request: the
-/// conversations that changed (§4.1, version [`crate::TOUCHES`]).
+/// conversations that changed (§4.1).
 pub const SESSIONS_TOUCHED: &str = "sessions/touched";
 /// A notification: the bytes of the adapter from a `stream` channel (§5.3).
 pub const STREAM_DATA: &str = "stream/data";

@@ -108,10 +108,8 @@ impl Initialized {
         }
     }
 
-    /// The answer as the runtime of its `protocol` reads it. Before version 17
-    /// ([`crate::WORDS`]), a harness says `reads_skills: bool` in place of `skill`: true for
-    /// a skill that the harness itself reads (`listed`, `prompt`). Before version 21
-    /// ([`crate::TASTE`]), a harness says no `taste`. Before version 26 ([`crate::METHODS`]),
+    /// The answer as the runtime of its `protocol` reads it. Before [`crate::BARE_TOOLS`]
+    /// (version 26), a harness says no `bare_tools`. Before [`crate::METHODS`] (version 27),
     /// it says no `methods` and no `preset`.
     pub fn said(&self) -> Result<serde_json::Value, serde_json::Error> {
         let mut said = serde_json::to_value(self)?;
@@ -119,9 +117,6 @@ impl Initialized {
             .get_mut("harness")
             .and_then(serde_json::Value::as_object_mut)
         {
-            if self.protocol < crate::TASTE {
-                harness.remove("taste");
-            }
             if self.protocol < crate::BARE_TOOLS {
                 harness.remove("bare_tools");
             }
@@ -129,16 +124,6 @@ impl Initialized {
                 harness.remove("methods");
                 harness.remove("preset");
             }
-        }
-        if self.protocol < crate::WORDS
-            && let Some(harness) = &self.harness
-            && let Some(setup) = said
-                .pointer_mut("/harness/setup")
-                .and_then(serde_json::Value::as_object_mut)
-        {
-            setup.remove("skill");
-            let reads = harness.setup.skill != SkillAt::Handshake;
-            setup.insert("reads_skills".into(), reads.into());
         }
         Ok(said)
     }
@@ -492,8 +477,8 @@ pub struct HarnessInfo {
     pub sign_in: Option<String>,
     /// How an agent in this harness learns its conversation's id.
     pub knowing: String,
-    /// How an agent works best in this harness, in a few short rules (version 21,
-    /// [`crate::TASTE`]). Steery's skill says it after Steery's own taste, the same words in
+    /// How an agent works best in this harness, in a few short rules. Steery's skill says it
+    /// after Steery's own taste, the same words in
     /// every session of the harness. Absent: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taste: Option<String>,
@@ -523,8 +508,8 @@ pub struct HarnessInfo {
     /// Every moment of the harness that the runtime reads.
     #[serde(default)]
     pub hooks: Vec<harness::Hook>,
-    /// The driver maps `start`'s `bare` (version 16, [`crate::BARE`]). The runtime sends `bare`
-    /// only to a driver that says so. A driver that picked an older version says false.
+    /// The driver maps `start`'s `bare`. The runtime sends `bare`
+    /// only to a driver that says so.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bare: bool,
     /// The driver maps `start`'s `bare.tools` (version 26, [`crate::BARE_TOOLS`]), including
@@ -617,11 +602,7 @@ pub struct CallMeta {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SetupFacts {
-    /// How the agent gets Steery's skill (version 17, [`crate::WORDS`]). A driver on version 16
-    /// or older sends `reads_skills: bool` in its place, read here: true is `listed`, false is
-    /// `handshake`.
-    #[serde(alias = "reads_skills", deserialize_with = "skill_at")]
-    #[cfg_attr(feature = "schema", schemars(with = "SkillAt"))]
+    /// How the agent gets Steery's skill (PROTOCOL.md §3.1).
     pub skill: SkillAt,
     /// The harness cuts the description of an MCP tool before its model reads it. So
     /// `session_start` gives the whole escalation policies.
@@ -644,21 +625,6 @@ pub enum SkillAt {
     Listed,
     /// The harness's plugin puts the whole skill in the system prompt.
     Prompt,
-}
-
-/// Reads `skill`, or the `reads_skills: bool` of a driver on version 16 or older.
-fn skill_at<'de, D: serde::Deserializer<'de>>(given: D) -> Result<SkillAt, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Given {
-        Skill(SkillAt),
-        ReadsSkills(bool),
-    }
-    Ok(match Given::deserialize(given)? {
-        Given::Skill(skill) => skill,
-        Given::ReadsSkills(true) => SkillAt::Listed,
-        Given::ReadsSkills(false) => SkillAt::Handshake,
-    })
 }
 
 /// A driver's one-shot reader.
@@ -716,8 +682,7 @@ pub struct HarnessFacts {
     /// Every act that the harness can do.
     pub acts: Vec<harness::Act>,
     /// The driver sends `sessions/touched` for every conversation that changes. The runtime
-    /// then reads its conversations only when touched, and sweeps none of them (§4.1). A
-    /// driver that picked a version older than [`crate::TOUCHES`] leaves it false.
+    /// then reads its conversations only when touched, and sweeps none of them (§4.1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub touches: bool,
 }
@@ -880,18 +845,6 @@ pub struct Empty {}
 /// before `until` has it). In a pointer, `*` stands for each element of an array. Each shape
 /// is one Rust type for every version; this table says which version has which field.
 const VERSIONED: &[(&str, &str, u32, u32)] = &[
-    (
-        crate::method::MODELS,
-        "/models/*/runs",
-        crate::MODEL_RUNS,
-        u32::MAX,
-    ),
-    (
-        crate::method::MODELS,
-        "/models/*/access",
-        crate::MODEL_ACCESS,
-        u32::MAX,
-    ),
     (
         crate::method::START,
         "/session_key",

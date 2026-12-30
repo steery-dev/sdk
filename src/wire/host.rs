@@ -225,7 +225,7 @@ pub struct DesktopSession {
     pub user: Option<String>,
 }
 
-/// What `host/status` answers (version 22, [`crate::HOST_STATUS`]): the load of the host
+/// What `host/status` answers: the load of the host
 /// now, measured on the host. The parameters are [`super::Empty`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

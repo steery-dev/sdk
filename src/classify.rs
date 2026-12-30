@@ -175,6 +175,7 @@ const UNREACHABLE: &[(&str, Layer, &[&str])] = &[
             "unexpected eof",
             "premature close",
             "stream closed",
+            "stream disconnected",
             "stream error",
         ],
     ),
@@ -196,6 +197,7 @@ const UNREACHABLE: &[(&str, Layer, &[&str])] = &[
             "connection timed out",
             "connect timeout",
             "request timed out",
+            "request_timeout",
         ],
     ),
     (
@@ -275,12 +277,17 @@ pub fn classify(line: &str, code: Option<&str>, status: Option<u16>) -> Outcome 
         (Word::Limited, Word::Limited.layer(), line)
     } else if model_missing {
         (Word::ModelMissing, Word::ModelMissing.layer(), line)
-    } else if has(UNAVAILABLE) {
+    } else if has(UNAVAILABLE)
+        || (lower.contains("unknown provider") && lower.contains("model"))
+    {
         (Word::Unavailable, Word::Unavailable.layer(), line)
-    } else if let Some(cut) =
-        unreachable_lower(&lower).filter(|cut| status.is_none() || cut.cause == PROXY)
+    } else if let Some(cut) = unreachable_lower(&lower)
+        .or_else(|| code_lower.as_deref().and_then(unreachable_lower))
+        .filter(|cut| status.is_none() || cut.cause == PROXY)
     {
         (Word::Offline, cut.layer, cut.cause)
+    } else if status == Some(408) {
+        (Word::Offline, Layer::Transport, "connection timed out")
     } else {
         (Word::Unclassified, Word::Unclassified.layer(), line)
     };
@@ -965,6 +972,35 @@ mod tests {
         let with_status = classify("HTTP 400 connection closed in payload", None, None);
         assert_eq!(with_status.word, Word::Unclassified);
         assert_eq!(with_status.evidence.status, Some(400));
+
+        // Restarting model gateway unknown-provider response is provider Unavailable.
+        let unknown_provider = classify(
+            "400 unknown provider for model anthropic/claude-sonnet-4",
+            None,
+            None,
+        );
+        assert_eq!(unknown_provider.word, Word::Unavailable);
+        assert_eq!(unknown_provider.layer, Layer::Provider);
+        assert_eq!(unknown_provider.handed, Handed::No);
+        assert_eq!(unknown_provider.evidence.status, Some(400));
+
+        // HTTP 408, request_timeout vendor code, and stream disconnected are Transport Offline cuts.
+        let timeout_408 = classify("HTTP 408 Request Timeout", None, None);
+        assert_eq!(timeout_408.word, Word::Offline);
+        assert_eq!(timeout_408.layer, Layer::Transport);
+        assert_eq!(timeout_408.handed, Handed::Maybe);
+        assert_eq!(timeout_408.evidence.line, "connection timed out");
+        assert_eq!(timeout_408.evidence.status, Some(408));
+
+        let req_timeout_code = classify("request failed", Some("request_timeout"), None);
+        assert_eq!(req_timeout_code.word, Word::Offline);
+        assert_eq!(req_timeout_code.layer, Layer::Transport);
+        assert_eq!(req_timeout_code.evidence.line, "connection timed out");
+
+        let stream_disc = classify("stream disconnected before completion", None, None);
+        assert_eq!(stream_disc.word, Word::Offline);
+        assert_eq!(stream_disc.layer, Layer::Transport);
+        assert_eq!(stream_disc.evidence.line, "connection reset");
 
         assert_eq!(
             http_status("RESOURCE_EXHAUSTED: 429 too many requests"),

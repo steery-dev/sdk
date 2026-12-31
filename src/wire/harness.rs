@@ -1553,34 +1553,90 @@ impl McpServer {
 }
 
 /// `url` without its user, password, query and fragment, or none where it names no
-/// `scheme://host`. One whose host is followed by anything but a numeric port, or whose
-/// path holds an `@` its authority does not, is none: a password with an unescaped `/`,
-/// `?` or `#` would otherwise stand where the host does.
+/// `scheme://host`. Rejects any `@` after the authority (including in path, query, or
+/// fragment), any backslash before query/fragment, and any non-host characters or invalid
+/// port: a password with an unescaped `/`, `?`, `#`, `\`, or `@` would otherwise stand
+/// where the host does.
 fn bare_url(url: &str) -> Option<String> {
     let (scheme, rest) = url.trim().split_once("://")?;
-    if scheme.is_empty()
+    if !scheme
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphabetic)
         || !scheme
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
     {
         return None;
     }
-    let rest = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
-    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let host = match authority.rsplit_once('@') {
-        Some((_, host)) => host,
-        None if path.contains('@') => return None,
-        None => authority,
+    let (before_qf, suffix) = match rest.find(['?', '#']) {
+        Some(i) => rest.split_at(i),
+        None => (rest, ""),
     };
-    let port = match host.strip_prefix('[') {
-        Some(inside) => inside.split_once(']')?.1,
-        None => host.rsplit_once(':').map_or("", |(_, port)| port),
-    };
-    let port = port.strip_prefix(':').unwrap_or(port);
-    if host.is_empty() || host.starts_with(':') || !port.bytes().all(|b| b.is_ascii_digit()) {
+    if before_qf.contains('\\') {
         return None;
     }
-    Some(format!("{scheme}://{host}{path}"))
+    let (authority, path) = match before_qf.find('/') {
+        Some(i) => before_qf.split_at(i),
+        None => (before_qf, ""),
+    };
+    if path.contains('@') || suffix.contains('@') || path.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+        return None;
+    }
+    let host_port = match authority.rsplit_once('@') {
+        Some((_, host_port)) => host_port,
+        None => authority,
+    };
+    if !is_valid_host_port(host_port) {
+        return None;
+    }
+    Some(format!("{scheme}://{host_port}{path}"))
+}
+
+fn is_valid_host_port(host_port: &str) -> bool {
+    let port = if let Some(inside) = host_port.strip_prefix('[') {
+        let Some((addr, after)) = inside.split_once(']') else {
+            return false;
+        };
+        if addr.parse::<std::net::Ipv6Addr>().is_err() {
+            return false;
+        }
+        match after {
+            "" => None,
+            rest => match rest.strip_prefix(':') {
+                Some(port) => Some(port),
+                None => return false,
+            },
+        }
+    } else {
+        let (host, port) = match host_port.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (host_port, None),
+        };
+        if !is_valid_hostname(host) {
+            return false;
+        }
+        port
+    };
+    match port {
+        None => true,
+        Some(p) => {
+            !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
+        }
+    }
+}
+
+fn is_valid_hostname(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    !host.is_empty()
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
 }
 
 /// `start`: the launch plan of a turn. It starts nothing.
@@ -2346,4 +2402,86 @@ pub struct LiveSettled {
     /// The harness's own line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::McpServer;
+
+    #[test]
+    fn mcp_server_bare_url_strips_secrets_and_rejects_ambiguous_userinfo() {
+        let valid = [
+            (
+                "https://bot:hunter2@mcp.example.com:8443/v1/mcp?token=hunter2#hunter2",
+                "https://mcp.example.com:8443/v1/mcp",
+            ),
+            (
+                "wss://hunter2@mcp.example.com/ws",
+                "wss://mcp.example.com/ws",
+            ),
+            (
+                "https://user:p@ss@mcp.example.com/mcp",
+                "https://mcp.example.com/mcp",
+            ),
+            ("http://[::1]:7000/mcp", "http://[::1]:7000/mcp"),
+            ("http://[::1]/mcp", "http://[::1]/mcp"),
+            ("https://mcp.example.com", "https://mcp.example.com"),
+            (
+                "https://mcp.example.com./mcp",
+                "https://mcp.example.com./mcp",
+            ),
+            (
+                "  https://localhost:3000/sse  ",
+                "https://localhost:3000/sse",
+            ),
+        ];
+        for (input, expected) in valid {
+            assert_eq!(
+                McpServer::new("s", Some(input)).url.as_deref(),
+                Some(expected),
+                "expected valid bare URL for {input:?}"
+            );
+        }
+
+        let rejected = [
+            // Unescaped ? or # in userinfo before @
+            "https://sk_live_secret?x@mcp.example.com/mcp",
+            "https://sk_live_secret#x@mcp.example.com/mcp",
+            "https://hunter2?x@mcp.example.com/mcp",
+            "https://hunter2#x@mcp.example.com/mcp",
+            "https://bot:1234?x@mcp.example.com/mcp",
+            "https://bot:1234#x@mcp.example.com/mcp",
+            "https://bot:hunter2?x@mcp.example.com/mcp",
+            // Unescaped @ combined with /, ?, or # in userinfo
+            "https://bot:foo@hunter2?x@mcp.example.com/mcp",
+            "https://bot:foo@hunter2#x@mcp.example.com/mcp",
+            "https://bot:foo@hunter2/x@mcp.example.com/mcp",
+            "https://bot:1234/a?b@mcp.example.com/mcp",
+            "https://bot:2222/hunter2@mcp.example.com/mcp",
+            "https://bot:hunter2/x@mcp.example.com/mcp",
+            // Backslash and non-host / invalid port / invalid IPv6 / control chars
+            "https://bot:1234\\x@mcp.example.com/mcp",
+            "https://sk_live_secret/mcp",
+            "https://bot:pass:8080/mcp",
+            "https://[hunter2]/mcp",
+            "http://[::1]7000/mcp",
+            "http://[::1]:/mcp",
+            "https://mcp.example.com:/mcp",
+            "https://mcp.example.com:99999/mcp",
+            "https://mcp.example.com:+80/mcp",
+            "https://-bad.example.com/mcp",
+            "https://bad-.example.com/mcp",
+            "https://mcp..example.com/mcp",
+            "https://mcp.example.com/mcp\r\nX-Test: 1",
+            "123://mcp.example.com/mcp",
+            "mcp.example.com/mcp",
+        ];
+        for input in rejected {
+            assert_eq!(
+                McpServer::new("s", Some(input)).url,
+                None,
+                "expected None for unsafe/invalid URL {input:?}"
+            );
+        }
+    }
 }

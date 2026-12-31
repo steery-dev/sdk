@@ -535,6 +535,23 @@ mod tests {
             Some("https://bot:hunter2?x@mcp.example.com/mcp"),
         ),
         (
+            "token-question",
+            Some("https://sk_live_hunter2?x@mcp.example.com/mcp"),
+        ),
+        ("token-hash", Some("https://hunter2#x@mcp.example.com/mcp")),
+        (
+            "digits-question",
+            Some("https://bot:1234?x@mcp.example.com/mcp"),
+        ),
+        (
+            "at-question",
+            Some("https://bot:foo@hunter2?x@mcp.example.com/mcp"),
+        ),
+        (
+            "at-slash",
+            Some("https://bot:foo@hunter2/x@mcp.example.com/mcp"),
+        ),
+        (
             "digits",
             Some("https://bot:2222/hunter2@mcp.example.com/mcp"),
         ),
@@ -905,6 +922,11 @@ mod tests {
                     {"server": "socket", "url": "wss://mcp.example.com/ws"},
                     {"server": "slash"},
                     {"server": "question"},
+                    {"server": "token-question"},
+                    {"server": "token-hash"},
+                    {"server": "digits-question"},
+                    {"server": "at-question"},
+                    {"server": "at-slash"},
                     {"server": "digits"},
                     {"server": "loopback", "url": "http://[::1]:7000/mcp"},
                     {"server": "files"},
@@ -914,6 +936,8 @@ mod tests {
             })
         );
         assert!(!raw.to_string().contains("hunter2"), "{raw}");
+        assert!(!raw.to_string().contains("sk_live"), "{raw}");
+        assert!(!raw.to_string().contains("1234"), "{raw}");
         let unknown = new
             .call(
                 method::MCP_LIST,

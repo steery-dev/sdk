@@ -473,67 +473,110 @@ impl Scanner {
 
     /// Scan `chunk` and invoke `on_event` for each complete event in order.
     pub fn feed(&mut self, chunk: &[u8], mut on_event: impl FnMut(ScanEvent)) {
-        for &b in chunk {
+        let mut rest = chunk;
+        while !rest.is_empty() {
             match self.state {
                 ScanState::Normal => {
-                    if b == 0x1B {
+                    if rest[0] == 0x1B {
                         self.state = ScanState::Esc;
+                        rest = &rest[1..];
+                    } else if let Some(pos) = find_esc(&rest[1..]) {
+                        self.state = ScanState::Esc;
+                        rest = &rest[pos + 2..];
+                    } else {
+                        return;
                     }
                 }
-                ScanState::Esc => match b {
-                    b']' => {
-                        self.buf.clear();
-                        self.seq_len = 2;
-                        self.discard = false;
-                        self.state = ScanState::Osc;
+                ScanState::Esc => {
+                    let b = rest[0];
+                    rest = &rest[1..];
+                    match b {
+                        b']' => {
+                            self.buf.clear();
+                            self.seq_len = 2;
+                            self.discard = false;
+                            self.state = ScanState::Osc;
+                        }
+                        b'c' => {
+                            self.state = ScanState::Normal;
+                            on_event(ScanEvent::FullReset);
+                        }
+                        0x1B => {}
+                        _ => self.state = ScanState::Normal,
                     }
-                    b'c' => {
-                        self.state = ScanState::Normal;
-                        on_event(ScanEvent::FullReset);
+                }
+                ScanState::Osc => {
+                    if self.discard || self.buf.len() >= 5 {
+                        let run = find_osc_ctrl(rest).unwrap_or(rest.len());
+                        if run > 0 {
+                            self.push_osc_slice(&rest[..run]);
+                            rest = &rest[run..];
+                            if rest.is_empty() {
+                                return;
+                            }
+                        }
                     }
-                    0x1B => {}
-                    _ => self.state = ScanState::Normal,
-                },
-                ScanState::Osc => match b {
-                    0x07 => {
-                        self.seq_len += 1;
-                        self.finish_osc(true, &mut on_event);
-                        self.state = ScanState::Normal;
+                    let b = rest[0];
+                    rest = &rest[1..];
+                    match b {
+                        0x07 => {
+                            self.seq_len = self.seq_len.saturating_add(1);
+                            self.finish_osc(true, &mut on_event);
+                            self.state = ScanState::Normal;
+                        }
+                        0x1B => {
+                            self.state = ScanState::OscEsc;
+                        }
+                        0x18 | 0x1A => {
+                            self.buf.clear();
+                            self.state = ScanState::Normal;
+                        }
+                        _ => self.push_osc_byte(b),
                     }
-                    0x1B => {
-                        self.state = ScanState::OscEsc;
+                }
+                ScanState::OscEsc => {
+                    let b = rest[0];
+                    rest = &rest[1..];
+                    match b {
+                        b'\\' => {
+                            self.seq_len = self.seq_len.saturating_add(2);
+                            self.finish_osc(false, &mut on_event);
+                            self.state = ScanState::Normal;
+                        }
+                        b']' => {
+                            self.buf.clear();
+                            self.seq_len = 2;
+                            self.discard = false;
+                            self.state = ScanState::Osc;
+                        }
+                        b'c' => {
+                            self.buf.clear();
+                            self.state = ScanState::Normal;
+                            on_event(ScanEvent::FullReset);
+                        }
+                        0x1B => {}
+                        _ => {
+                            self.buf.clear();
+                            self.state = ScanState::Normal;
+                        }
                     }
-                    0x18 | 0x1A => {
-                        self.buf.clear();
-                        self.state = ScanState::Normal;
-                    }
-                    _ => self.push_osc_byte(b),
-                },
-                ScanState::OscEsc => match b {
-                    b'\\' => {
-                        self.seq_len += 2;
-                        self.finish_osc(false, &mut on_event);
-                        self.state = ScanState::Normal;
-                    }
-                    b']' => {
-                        self.buf.clear();
-                        self.seq_len = 2;
-                        self.discard = false;
-                        self.state = ScanState::Osc;
-                    }
-                    b'c' => {
-                        self.buf.clear();
-                        self.state = ScanState::Normal;
-                        on_event(ScanEvent::FullReset);
-                    }
-                    0x1B => {}
-                    _ => {
-                        self.buf.clear();
-                        self.state = ScanState::Normal;
-                    }
-                },
+                }
             }
         }
+    }
+
+    #[inline]
+    fn push_osc_slice(&mut self, bytes: &[u8]) {
+        self.seq_len = self.seq_len.saturating_add(bytes.len());
+        if self.discard {
+            return;
+        }
+        if self.seq_len > MAX_SEQUENCE_BYTES {
+            self.discard = true;
+            self.buf.clear();
+            return;
+        }
+        self.buf.extend_from_slice(bytes);
     }
 
     fn push_osc_byte(&mut self, b: u8) {
@@ -575,6 +618,48 @@ impl Scanner {
         }
         self.buf.clear();
     }
+}
+
+/// Find the offset of the next `0x1B` (ESC) byte in `haystack`.
+///
+/// On Unix targets this delegates to `libc::memchr`, which uses platform SIMD
+/// instructions to skip non-ESC PTY output at memory-bandwidth speed with zero
+/// additional dependencies.
+#[inline]
+fn find_esc(haystack: &[u8]) -> Option<usize> {
+    if haystack.is_empty() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: `haystack` is a valid non-empty byte slice of length `haystack.len()`.
+        // `libc::memchr` reads at most `haystack.len()` bytes starting at `haystack.as_ptr()`
+        // and returns either null or a pointer within `haystack`.
+        let ptr = unsafe {
+            libc::memchr(
+                haystack.as_ptr().cast::<libc::c_void>(),
+                0x1B,
+                haystack.len(),
+            )
+        };
+        if ptr.is_null() {
+            None
+        } else {
+            Some(ptr.addr() - haystack.as_ptr().addr())
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        haystack.iter().position(|&b| b == 0x1B)
+    }
+}
+
+/// Find the offset of the next OSC control byte (`BEL`, `ESC`, `CAN`, or `SUB`).
+#[inline]
+fn find_osc_ctrl(haystack: &[u8]) -> Option<usize> {
+    haystack
+        .iter()
+        .position(|&b| matches!(b, 0x07 | 0x1B | 0x18 | 0x1A))
 }
 
 /// Bounded per-terminal/session OSC 7501 record store (rev 0.4).

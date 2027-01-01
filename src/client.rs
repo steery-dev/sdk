@@ -261,7 +261,7 @@ impl Client {
             return Err(error);
         }
         match tokio::time::timeout_at(deadline, answered).await {
-            Ok(Ok(message)) => self::answer(&message, self.protocol(), self.kind.get().copied()),
+            Ok(Ok(message)) => self::answer(message, self.protocol(), self.kind.get().copied()),
             Ok(Err(_)) => Err(CallError::Closed),
             Err(_) => {
                 // A late answer is dropped.
@@ -395,12 +395,22 @@ async fn read(
             let mut pending = pending.lock().unwrap_or_else(|e| e.into_inner());
             pending.as_mut().and_then(|pending| pending.remove(&key))
         };
-        for waiter in waiters.into_iter().flatten() {
-            let _ = waiter.answer.send(message.clone());
+        if let Some(waiters) = waiters {
+            deliver(waiters, message);
         }
     }
     // Every waiter's sender is dropped with the map: each reads as closed.
     pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
+/// Send in registration order. The last (usually only) waiter owns the original.
+fn deliver(mut waiters: Vec<Waiter>, message: Value) {
+    if let Some(last) = waiters.pop() {
+        for waiter in waiters {
+            let _ = waiter.answer.send(message.clone());
+        }
+        let _ = last.answer.send(message);
+    }
 }
 
 /// What one answer says, from a program that picked `protocol` and is of `kind` (both unknown
@@ -409,12 +419,15 @@ async fn read(
 /// only; on the host channel, a `host/call` carries the refusal of whichever program answered.
 /// An outcome reads as its program may say it ([`Outcome::from_program`]).
 fn answer(
-    message: &Value,
+    mut message: Value,
     protocol: Option<u32>,
     kind: Option<wire::Kind>,
 ) -> Result<Value, CallError> {
     let Some(error) = message.get("error") else {
-        return Ok(message.get("result").cloned().unwrap_or(Value::Null));
+        return Ok(message
+            .get_mut("result")
+            .map(Value::take)
+            .unwrap_or(Value::Null));
     };
     let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
     fn text(value: Option<&Value>) -> Option<&str> {

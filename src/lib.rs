@@ -29,10 +29,11 @@ pub mod wire;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -186,12 +187,25 @@ pub fn result<T: Serialize>(value: T) -> Result<Value, Error> {
 /// shape of the version that the program picked ([`wire::said_in`]).
 #[derive(Clone)]
 pub struct Notifier {
-    out: mpsc::UnboundedSender<Option<Arc<Vec<u8>>>>,
+    out: mpsc::UnboundedSender<Option<Arc<[u8]>>>,
     /// The version that the program picked; 0 until it answered `initialize`.
     protocol: Arc<AtomicU32>,
 }
 
-// Field order matches `serde_json::Map`'s default `BTreeMap` key order for byte-identical output.
+/// Whether `serde_json/preserve_order` is active in the Cargo dependency graph.
+///
+/// Checking `serde_json::Map` once lets zero-copy reply envelopes emit the exact same key order
+/// as `serde_json::json!` under both default `BTreeMap` and unified `preserve_order`.
+fn preserve_order() -> bool {
+    static PRESERVE: OnceLock<bool> = OnceLock::new();
+    *PRESERVE.get_or_init(|| {
+        let mut map = serde_json::Map::new();
+        map.insert("b".to_owned(), Value::Null);
+        map.insert("a".to_owned(), Value::Null);
+        map.keys().next().map(String::as_str) == Some("b")
+    })
+}
+
 #[derive(Serialize)]
 struct NotificationEnvelope<'a> {
     jsonrpc: &'static str,
@@ -199,18 +213,46 @@ struct NotificationEnvelope<'a> {
     params: &'a Value,
 }
 
-#[derive(Serialize)]
 struct OkEnvelope<'a> {
     id: &'a Value,
-    jsonrpc: &'static str,
     result: &'a Value,
 }
 
-#[derive(Serialize)]
+impl Serialize for OkEnvelope<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("OkEnvelope", 3)?;
+        if preserve_order() {
+            state.serialize_field("jsonrpc", "2.0")?;
+            state.serialize_field("id", self.id)?;
+            state.serialize_field("result", self.result)?;
+        } else {
+            state.serialize_field("id", self.id)?;
+            state.serialize_field("jsonrpc", "2.0")?;
+            state.serialize_field("result", self.result)?;
+        }
+        state.end()
+    }
+}
+
 struct ErrEnvelope<'a> {
-    error: &'a Value,
     id: &'a Value,
-    jsonrpc: &'static str,
+    error: &'a Value,
+}
+
+impl Serialize for ErrEnvelope<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("ErrEnvelope", 3)?;
+        if preserve_order() {
+            state.serialize_field("jsonrpc", "2.0")?;
+            state.serialize_field("id", self.id)?;
+            state.serialize_field("error", self.error)?;
+        } else {
+            state.serialize_field("error", self.error)?;
+            state.serialize_field("id", self.id)?;
+            state.serialize_field("jsonrpc", "2.0")?;
+        }
+        state.end()
+    }
 }
 
 impl Notifier {
@@ -223,7 +265,7 @@ impl Notifier {
             method,
             params: &params,
         });
-        let _ = self.out.send(Some(Arc::new(line)));
+        let _ = self.out.send(Some(Arc::from(line)));
     }
 }
 
@@ -266,7 +308,7 @@ struct Call {
 
 enum Answer {
     Owed { again: usize },
-    Given(Arc<Vec<u8>>),
+    Given(Arc<[u8]>),
 }
 
 #[derive(Default)]
@@ -301,7 +343,7 @@ impl Memo {
 /// runtime closes standard input. The loop answers each call that the runtime already sent
 /// first, and `shutdown` last.
 pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Result<()> {
-    let (out, mut lines) = mpsc::unbounded_channel::<Option<Arc<Vec<u8>>>>();
+    let (out, mut lines) = mpsc::unbounded_channel::<Option<Arc<[u8]>>>();
     let writer = tokio::spawn(async move {
         let mut stdout = tokio::io::stdout();
         while let Some(Some(line)) = lines.recv().await {
@@ -326,7 +368,7 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
     let mut calls = tokio::task::JoinSet::new();
     let mut shutdown = None;
     let send = |message: Value| {
-        let _ = out.send(Some(Arc::new(frame::encode(&message))));
+        let _ = out.send(Some(Arc::from(frame::encode(&message))));
     };
     while let Some(read) = frame::next(&mut stdin, &mut line).await? {
         while calls.try_join_next().is_some() {}
@@ -469,26 +511,21 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
 /// `method`'s refusal words of 23.
 fn give(
     memo: &Mutex<Memo>,
-    out: &mpsc::UnboundedSender<Option<Arc<Vec<u8>>>>,
+    out: &mpsc::UnboundedSender<Option<Arc<[u8]>>>,
     key: String,
     id: &Value,
     answered: Result<Value, Error>,
     protocol: u32,
     method: &str,
 ) {
-    let line = Arc::new(match answered {
+    let line: Arc<[u8]> = Arc::from(match answered {
         Ok(result) => frame::encode(&OkEnvelope {
             id,
-            jsonrpc: "2.0",
             result: &result,
         }),
         Err(error) => {
             let error = error.to_json(protocol, method::refuses(method));
-            frame::encode(&ErrEnvelope {
-                error: &error,
-                id,
-                jsonrpc: "2.0",
-            })
+            frame::encode(&ErrEnvelope { id, error: &error })
         }
     });
     let times = {
@@ -589,7 +626,7 @@ mod tests {
                     method::PROCESS_LIST,
                 );
                 let sent = rx.try_recv().unwrap().unwrap();
-                assert_eq!(*sent, expected);
+                assert_eq!(&*sent, expected.as_slice());
                 assert!(rx.try_recv().is_err());
 
                 // Memo and channel share the exact same Arc allocation (zero buffer copies).
@@ -632,7 +669,7 @@ mod tests {
                 method::PROCESS_LIST,
             );
             let sent = rx.try_recv().unwrap().unwrap();
-            assert_eq!(*sent, expected);
+            assert_eq!(&*sent, expected.as_slice());
         }
 
         // Notification framing byte parity.
@@ -649,7 +686,7 @@ mod tests {
         }));
         notifier.notify("bench/event", params);
         let sent = rx.try_recv().unwrap().unwrap();
-        assert_eq!(*sent, expected);
+        assert_eq!(&*sent, expected.as_slice());
     }
 
     #[test]

@@ -186,9 +186,31 @@ pub fn result<T: Serialize>(value: T) -> Result<Value, Error> {
 /// shape of the version that the program picked ([`wire::said_in`]).
 #[derive(Clone)]
 pub struct Notifier {
-    out: mpsc::UnboundedSender<Option<Vec<u8>>>,
+    out: mpsc::UnboundedSender<Option<Arc<Vec<u8>>>>,
     /// The version that the program picked; 0 until it answered `initialize`.
     protocol: Arc<AtomicU32>,
+}
+
+// Field order matches `serde_json::Map`'s default `BTreeMap` key order for byte-identical output.
+#[derive(Serialize)]
+struct NotificationEnvelope<'a> {
+    jsonrpc: &'static str,
+    method: &'a str,
+    params: &'a Value,
+}
+
+#[derive(Serialize)]
+struct OkEnvelope<'a> {
+    id: &'a Value,
+    jsonrpc: &'static str,
+    result: &'a Value,
+}
+
+#[derive(Serialize)]
+struct ErrEnvelope<'a> {
+    error: &'a Value,
+    id: &'a Value,
+    jsonrpc: &'static str,
 }
 
 impl Notifier {
@@ -196,8 +218,12 @@ impl Notifier {
     /// drops the message.
     pub fn notify(&self, method: &str, mut params: Value) {
         wire::said_in(self.protocol.load(Ordering::SeqCst), method, &mut params);
-        let message = json!({ "jsonrpc": "2.0", "method": method, "params": params });
-        let _ = self.out.send(Some(frame::encode(&message)));
+        let line = frame::encode(&NotificationEnvelope {
+            jsonrpc: "2.0",
+            method,
+            params: &params,
+        });
+        let _ = self.out.send(Some(Arc::new(line)));
     }
 }
 
@@ -240,7 +266,7 @@ struct Call {
 
 enum Answer {
     Owed { again: usize },
-    Given(Vec<u8>),
+    Given(Arc<Vec<u8>>),
 }
 
 #[derive(Default)]
@@ -275,7 +301,7 @@ impl Memo {
 /// runtime closes standard input. The loop answers each call that the runtime already sent
 /// first, and `shutdown` last.
 pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Result<()> {
-    let (out, mut lines) = mpsc::unbounded_channel::<Option<Vec<u8>>>();
+    let (out, mut lines) = mpsc::unbounded_channel::<Option<Arc<Vec<u8>>>>();
     let writer = tokio::spawn(async move {
         let mut stdout = tokio::io::stdout();
         while let Some(Some(line)) = lines.recv().await {
@@ -300,7 +326,7 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
     let mut calls = tokio::task::JoinSet::new();
     let mut shutdown = None;
     let send = |message: Value| {
-        let _ = out.send(Some(frame::encode(&message)));
+        let _ = out.send(Some(Arc::new(frame::encode(&message))));
     };
     while let Some(read) = frame::next(&mut stdin, &mut line).await? {
         while calls.try_join_next().is_some() {}
@@ -358,7 +384,7 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
                 } else {
                     match &mut call.answer {
                         Answer::Given(line) => {
-                            let _ = out.send(Some(line.clone()));
+                            let _ = out.send(Some(Arc::clone(line)));
                         }
                         Answer::Owed { again } => *again += 1,
                     }
@@ -443,22 +469,28 @@ pub async fn serve<P: Program>(make: impl FnOnce(Notifier) -> P) -> std::io::Res
 /// `method`'s refusal words of 23.
 fn give(
     memo: &Mutex<Memo>,
-    out: &mpsc::UnboundedSender<Option<Vec<u8>>>,
+    out: &mpsc::UnboundedSender<Option<Arc<Vec<u8>>>>,
     key: String,
     id: &Value,
     answered: Result<Value, Error>,
     protocol: u32,
     method: &str,
 ) {
-    let message = match answered {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(error) => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": error.to_json(protocol, method::refuses(method)),
+    let line = Arc::new(match answered {
+        Ok(result) => frame::encode(&OkEnvelope {
+            id,
+            jsonrpc: "2.0",
+            result: &result,
         }),
-    };
-    let line = frame::encode(&message);
+        Err(error) => {
+            let error = error.to_json(protocol, method::refuses(method));
+            frame::encode(&ErrEnvelope {
+                error: &error,
+                id,
+                jsonrpc: "2.0",
+            })
+        }
+    });
     let times = {
         let mut memo = memo.lock().unwrap_or_else(|e| e.into_inner());
         match memo.calls.get_mut(&key) {
@@ -467,17 +499,219 @@ fn give(
                     Answer::Owed { again } => again + 1,
                     Answer::Given(_) => 1,
                 };
-                call.answer = Answer::Given(line.clone());
+                call.answer = Answer::Given(Arc::clone(&line));
                 times
             }
             None => 1,
         }
     };
-    for _ in 0..times {
-        let _ = out.send(Some(line.clone()));
+    for _ in 1..times {
+        if out.send(Some(Arc::clone(&line))).is_err() {
+            return;
+        }
     }
+    let _ = out.send(Some(line));
 }
 
 fn bad_request(id: Value, why: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": BAD_REQUEST_CODE, "message": why } })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn sample_process_list(n: usize) -> Value {
+        let processes = (0..n)
+            .map(|i| wire::process::Entry {
+                pid: 1000 + i as u32,
+                ppid: 1 + (i % 7) as u32,
+                pgid: 1000 + (i / 4) as u32,
+                process_start: 1_767_200_000_000 + i as u64 * 17,
+                command: format!("worker-proc-{i:03}"),
+                args: Some(vec![
+                    format!("/usr/local/bin/worker-proc-{i:03}"),
+                    "--flag".to_owned(),
+                    format!("val\"\\\n{i}"),
+                ]),
+                user: "tester".to_owned(),
+                cwd: Some(PathBuf::from(format!("/tmp/work-{i}"))),
+                stopped: i % 5 == 0,
+            })
+            .collect();
+        serde_json::to_value(wire::process::Listed { processes }).unwrap()
+    }
+
+    #[test]
+    fn give_and_notify_match_json_macro_bytes_across_success_error_large_and_ids() {
+        let ids = [
+            json!("req-1"),
+            json!(42),
+            json!(-7),
+            json!("escaped\"\\\n\u{0001}🚀"),
+            json!(true),
+        ];
+        let payloads = [
+            json!({}),
+            json!(null),
+            json!([]),
+            json!({ "z": 1, "a": [true, false, null, -3.5, "x\"y\\z\n"] }),
+            sample_process_list(64),
+            sample_process_list(512),
+        ];
+
+        for id in &ids {
+            for payload in &payloads {
+                let expected = frame::encode(&json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": payload,
+                }));
+                let key = id.to_string();
+                let memo = Mutex::new(Memo::default());
+                memo.lock().unwrap().remember(
+                    key.clone(),
+                    Call {
+                        method: method::PROCESS_LIST.to_owned(),
+                        params: json!({}),
+                        answer: Answer::Owed { again: 0 },
+                    },
+                );
+                let (tx, mut rx) = mpsc::unbounded_channel();
+                give(
+                    &memo,
+                    &tx,
+                    key.clone(),
+                    id,
+                    Ok(payload.clone()),
+                    28,
+                    method::PROCESS_LIST,
+                );
+                let sent = rx.try_recv().unwrap().unwrap();
+                assert_eq!(*sent, expected);
+                assert!(rx.try_recv().is_err());
+
+                // Memo and channel share the exact same Arc allocation (zero buffer copies).
+                let guard = memo.lock().unwrap();
+                match &guard.calls.get(&key).unwrap().answer {
+                    Answer::Given(cached) => assert!(Arc::ptr_eq(&sent, cached)),
+                    Answer::Owed { .. } => panic!("expected Answer::Given"),
+                }
+            }
+        }
+
+        let errors: Vec<(u32, Error)> = vec![
+            (28, Error::refused(refusal::Word::read("offline"), "gone")),
+            (25, Error::refused(refusal::Word::read("offline"), "gone")),
+            (28, Error::Unknown),
+            (28, Error::invalid("bad params")),
+            (
+                28,
+                Error::NoCommonProtocol(wire::NoCommonProtocol {
+                    protocols: PROTOCOLS.to_vec(),
+                }),
+            ),
+        ];
+        for (protocol, error) in errors {
+            let id = json!("err-1");
+            let expected = frame::encode(&json!({
+                "jsonrpc": "2.0",
+                "id": &id,
+                "error": error.to_json(protocol, method::refuses(method::PROCESS_LIST)),
+            }));
+            let memo = Mutex::new(Memo::default());
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            give(
+                &memo,
+                &tx,
+                id.to_string(),
+                &id,
+                Err(error),
+                protocol,
+                method::PROCESS_LIST,
+            );
+            let sent = rx.try_recv().unwrap().unwrap();
+            assert_eq!(*sent, expected);
+        }
+
+        // Notification framing byte parity.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let notifier = Notifier {
+            out: tx,
+            protocol: Arc::new(AtomicU32::new(28)),
+        };
+        let params = json!({ "b": [1, 2], "a": "hello\nworld" });
+        let expected = frame::encode(&json!({
+            "jsonrpc": "2.0",
+            "method": "bench/event",
+            "params": &params,
+        }));
+        notifier.notify("bench/event", params);
+        let sent = rx.try_recv().unwrap().unwrap();
+        assert_eq!(*sent, expected);
+    }
+
+    #[test]
+    fn give_shares_single_buffer_for_duplicate_owed_and_handles_writer_disconnect() {
+        let id = json!("dup-1");
+        let key = id.to_string();
+        let memo = Mutex::new(Memo::default());
+        memo.lock().unwrap().remember(
+            key.clone(),
+            Call {
+                method: method::PROCESS_LIST.to_owned(),
+                params: json!({}),
+                answer: Answer::Owed { again: 3 },
+            },
+        );
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        give(
+            &memo,
+            &tx,
+            key.clone(),
+            &id,
+            Ok(sample_process_list(8)),
+            28,
+            method::PROCESS_LIST,
+        );
+        let mut received = Vec::new();
+        while let Ok(Some(line)) = rx.try_recv() {
+            received.push(line);
+        }
+        assert_eq!(received.len(), 4);
+        let cached = match &memo.lock().unwrap().calls.get(&key).unwrap().answer {
+            Answer::Given(line) => Arc::clone(line),
+            Answer::Owed { .. } => panic!("expected Answer::Given"),
+        };
+        for line in &received {
+            assert!(Arc::ptr_eq(line, &cached));
+        }
+
+        // Writer disconnected before `give`: must not panic and still caches Answer::Given.
+        let (dead_tx, dead_rx) = mpsc::unbounded_channel();
+        drop(dead_rx);
+        let key2 = "\"dead\"".to_owned();
+        memo.lock().unwrap().remember(
+            key2.clone(),
+            Call {
+                method: method::PROCESS_LIST.to_owned(),
+                params: json!({}),
+                answer: Answer::Owed { again: 5 },
+            },
+        );
+        give(
+            &memo,
+            &dead_tx,
+            key2.clone(),
+            &json!("dead"),
+            Ok(sample_process_list(4)),
+            28,
+            method::PROCESS_LIST,
+        );
+        assert!(matches!(
+            memo.lock().unwrap().calls.get(&key2).unwrap().answer,
+            Answer::Given(_)
+        ));
+    }
 }

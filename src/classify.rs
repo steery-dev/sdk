@@ -2,7 +2,7 @@
 //! Steery runtime call [`classify`] so a failure line says the same [`Word`], [`Layer`] and
 //! [`Evidence`] everywhere.
 
-use crate::refusal::{ContextSizes, Evidence, Layer, Outcome, Word};
+use crate::refusal::{ContextSizes, Evidence, GONE, Layer, Outcome, UNCLASSIFIED, Word};
 
 /// Words of a line that say its harness is not signed in to its account.
 const SIGNED_OUT: &[&str] = &[
@@ -305,6 +305,33 @@ pub fn classify(line: &str, code: Option<&str>, status: Option<u16>) -> Outcome 
         layer,
         evidence,
     }
+}
+
+/// Classify a driver's pre-send `receipt/mark` refusal word into [`GONE`] when a store lookup
+/// reports a missing session (`not-found`) or an inconsistent paginated history lineage
+/// (`invalid paginated history lineage [for <id>][: <cause>]`).
+///
+/// Call only on a pre-send `receipt/mark` lookup before any words go in. Never infer [`GONE`]
+/// from a failed `receipt/find` after a possible handoff.
+pub fn receipt_mark_word<'a>(word: &'a str, line: &str) -> &'a str {
+    match word {
+        "not-found" => GONE,
+        UNCLASSIFIED | "refused" if has_invalid_history_lineage(line) => GONE,
+        _ => word,
+    }
+}
+
+/// Whether a store diagnostic line contains a `: `-delimited segment whose reason is
+/// `invalid paginated history lineage` (optionally followed by ` for <id>`).
+fn has_invalid_history_lineage(line: &str) -> bool {
+    line.split(": ").any(|segment| {
+        let segment = segment.trim();
+        let reason = segment
+            .split_once(" for ")
+            .map_or(segment, |(reason, _)| reason)
+            .trim();
+        reason.eq_ignore_ascii_case("invalid paginated history lineage")
+    })
 }
 
 /// Why the harness of `line` could not reach its model service, and whether the failure is a
@@ -1028,5 +1055,32 @@ mod tests {
         );
         let back: Evidence = serde_json::from_value(json).unwrap();
         assert_eq!(back, full);
+    }
+
+    #[test]
+    fn receipt_mark_word_classifies_missing_and_invalid_lineage_as_gone() {
+        let plain = "thread/turns/list: invalid paginated history lineage for thread-1";
+        let with_cause = "thread/turns/list: invalid paginated history lineage for thread-1: paginated rollout path does not have a canonical rollout filename";
+        let chained = "thread/turns/list: invalid paginated history lineage for thread-1: store read: missing parent";
+
+        assert_eq!(receipt_mark_word(UNCLASSIFIED, plain), GONE);
+        assert_eq!(receipt_mark_word("refused", with_cause), GONE);
+        assert_eq!(receipt_mark_word(UNCLASSIFIED, chained), GONE);
+        assert_eq!(receipt_mark_word("not-found", "missing"), GONE);
+
+        // Non-store refusals and unrelated diagnostics stay untouched.
+        assert_eq!(receipt_mark_word("no-answer", plain), "no-answer");
+        assert_eq!(receipt_mark_word("no-answer", with_cause), "no-answer");
+        assert_eq!(
+            receipt_mark_word(UNCLASSIFIED, "thread/turns/list: timeout"),
+            UNCLASSIFIED
+        );
+        assert_eq!(
+            receipt_mark_word(
+                UNCLASSIFIED,
+                "thread/turns/list: note about invalid paginated history lineage"
+            ),
+            UNCLASSIFIED
+        );
     }
 }

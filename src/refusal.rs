@@ -8,7 +8,7 @@ use crate::wire::Kind;
 use crate::wire::capacity::{Account, vendor_opt};
 
 pub use crate::classify::{
-    Unreachable, classify, context_sizes, http_status, retry_after, unreachable,
+    Unreachable, classify, context_sizes, http_status, receipt_mark_word, retry_after, unreachable,
 };
 
 /// Each word: its const, its [`Word`] variant, and the [`Layer`] and [`Handed`] that it says

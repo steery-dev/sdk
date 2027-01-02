@@ -100,6 +100,8 @@ Then your driver works in the hosts of Daytona and of every other cloud vendor.
 
 ## Releasing the SDK
 
+> **No local builds, checks, or unit tests in coding sessions:** Add no unit tests and skip local `cargo check` / `cargo test` loops in routine sessions. Kept critical security and release-integrity tests (`src/wire/harness.rs`, `src/release.rs`) run manually only when touching those critical paths.
+
 Raise `version` in `Cargo.toml` in a pull request. Once it merges, run this from a clean
 checkout of that commit of `main`:
 

@@ -1169,11 +1169,7 @@ pub fn resolve_in_models<'a>(models: &'a [Model], wanted: &str) -> Option<&'a st
         } else {
             split_provider(stripped_offer)
         };
-        let stripped_providers_compat = if same_as_unstripped {
-            providers_compat
-        } else {
-            providers_compatible(pw.stripped_provider, stripped_po)
-        };
+        let stripped_providers_compat = providers_compatible(pw.stripped_provider, stripped_po);
 
         let mut raw_tier2 = (providers_compat && pw.bare.eq_ignore_ascii_case(bo))
             || (stripped_providers_compat && pw.stripped_bare.eq_ignore_ascii_case(stripped_bo));

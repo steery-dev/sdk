@@ -48,10 +48,11 @@ use tokio::sync::mpsc;
 /// - 28 is 27 with rich running tool-call details on [`wire::harness::LiveCall`] and
 ///   [`wire::harness::LiveChild`] (`group`, `server`, `detail`, `about`, `output`, `output_at`)
 ///   and `Welcome.call_details` on the plugin door.
+/// - 29 is 28 with normalized `edited_paths` on [`wire::harness::Call`] for `FilesEdit` calls.
 ///
 /// A program answers with the newest of these that the runtime offers. Each constant below
 /// names the version that added what it gates.
-pub const PROTOCOLS: &[u32] = &[25, 26, 27, 28];
+pub const PROTOCOLS: &[u32] = &[25, 26, 27, 28, 29];
 
 /// The first version in which `LiveState` can carry OSC 7501 program status records
 /// (`LiveState.statuses`, PROTOCOL.md §4.3). A driver that picked an older version says none
@@ -87,6 +88,11 @@ pub const METHODS: u32 = 27;
 /// none ([`wire::said_in`] drops them), and a plugin omits them on `hello` and until `welcome`
 /// sets `call_details: true`.
 pub const LIVE_CALL_DETAILS: u32 = 28;
+
+/// The first version in which [`wire::harness::Call`] carries `edited_paths`: file paths
+/// edited by a `FilesEdit` tool call, normalized at the driver boundary (PROTOCOL.md §4.1).
+/// A driver that picked 28 or older omits it ([`wire::said_in`] drops it).
+pub const CALL_EDITED_PATHS: u32 = 29;
 
 /// The version that a program answers `initialize` with: the newest version that it
 /// `speaks` and the runtime `offered`. None when they share none: [`serve`] then answers

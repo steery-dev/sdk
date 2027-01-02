@@ -847,6 +847,11 @@ pub struct Call {
     /// The model response that made it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response: Option<String>,
+    /// File paths edited by this call, normalized by the driver from harness-specific
+    /// arguments or patch text (version 29, [`crate::CALL_EDITED_PATHS`]). Empty for
+    /// non-edit calls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edited_paths: Vec<String>,
 }
 
 /// An enum of unit variants with `ALL`, every variant in the order declared, both from one

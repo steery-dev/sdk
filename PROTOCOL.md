@@ -1,4 +1,4 @@
-# The program protocol, version 28
+# The program protocol, version 29
 
 This document is the one contract between Steery's runtime (`steery`) and every **driver**
 and **adapter**. It is also the contract between the control of the runtime and a remote
@@ -743,7 +743,7 @@ An **Event** is one of:
   - `file {path, media_type?, name?}`: bytes kept in a file here
   - `path {path, name?}`: a file that the person named
   - `link {url}`
-- A **Call** is `{id, tool, input, group, server?, steery?, asks?, parent?, response?}`:
+- A **Call** is `{id, tool, input, group, server?, steery?, asks?, parent?, response?, edited_paths?}`:
   - `tool`: as the harness spells it. An MCP tool is `mcp__<server>__<tool>`.
   - `input`: as the harness wrote it (`null` where it gave none).
   - `group`: one of `shell`, `files-read`, `files-edit`, `search`, `web`, `browser`,
@@ -754,6 +754,9 @@ An **Event** is one of:
     (`{"questions": [Question]}` or `{"plan": text}`).
   - `parent`: the call that it runs inside.
   - `response`: the model response that made it.
+  - `edited_paths` (version 29, `CALL_EDITED_PATHS`): normalized file paths edited by a
+    `files-edit` call, extracted by the driver from harness-specific arguments or patch
+    text. Absent when empty or on protocol 28 and older.
 
   A harness can make a call through another of its tools (omp's `write` to an
   `xd://<tool>` device). The driver reports it as the call that it makes. `tool` is the tool
@@ -2092,14 +2095,20 @@ Records go in batches of at most 8 MiB (`door::RECORDS_MAX`). This bound applies
 
 ## 10. Versions
 
-This is version 28. Its shapes are strict (§2): a program or a runtime rejects a field that it
+This is version 29. Its shapes are strict (§2): a program or a runtime rejects a field that it
 does not know. A change to the transport, to `initialize` or to the vocabulary gets a new
 protocol number. From 27, a change to one method's shape, or to the Outcome's, is a new
 version of that method or of `outcome`, which the sides agree on (§3, method versions),
 never a new protocol number. The runtime offers every number that it
 speaks, and the program picks one. The major version of `steery-sdk` is the protocol that it
 speaks. `steery-sdk` speaks every version that is still offered (`steery_sdk::PROTOCOLS`):
-25, 26, 27 and 28. The versions before 25 are no longer offered.
+25, 26, 27, 28 and 29. The versions before 25 are no longer offered.
+
+- **Version 29** is version 28 with normalized `edited_paths` on `Call` (`CALL_EDITED_PATHS`,
+  §4.1) so each driver extracts edited file paths from harness-specific arguments or patch
+  text at the harness boundary. A driver that picked 28 or older sends none
+  (`steery_sdk::wire::said_in` strips it from `sessions/read`, `sessions/fold`, `turn/read`,
+  and `hook/read`).
 
 - **Version 28** is version 27 with rich running tool-call details on `LiveCall` (`group`,
   `server`, `detail`, `about`, `output`, `output_at`) and `LiveChild` (`detail`, `about`),

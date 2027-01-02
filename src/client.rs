@@ -901,8 +901,8 @@ mod tests {
             .initialize(&offer(crate::PROTOCOLS.to_vec()))
             .await
             .unwrap();
-        assert_eq!(initialized.protocol, 28);
-        assert_eq!(new.protocol(), Some(28));
+        assert_eq!(initialized.protocol, 29);
+        assert_eq!(new.protocol(), Some(29));
         let skill = |initialized: &wire::Initialized| {
             initialized
                 .harness

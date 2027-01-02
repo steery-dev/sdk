@@ -963,6 +963,30 @@ const VERSIONED: &[(&str, &str, u32, u32)] = &[
         crate::BARE_TOOLS,
         u32::MAX,
     ),
+    (
+        crate::method::SESSIONS_READ,
+        "/events/*/call/edited_paths",
+        crate::CALL_EDITED_PATHS,
+        u32::MAX,
+    ),
+    (
+        crate::method::SESSIONS_FOLD,
+        "/events/*/call/edited_paths",
+        crate::CALL_EDITED_PATHS,
+        u32::MAX,
+    ),
+    (
+        crate::method::TURN_READ,
+        "/events/*/call/edited_paths",
+        crate::CALL_EDITED_PATHS,
+        u32::MAX,
+    ),
+    (
+        crate::method::HOOK_READ,
+        "/moment/call/edited_paths",
+        crate::CALL_EDITED_PATHS,
+        u32::MAX,
+    ),
 ];
 
 /// The fields of `method`'s shape that `protocol` does not have.
@@ -1256,6 +1280,71 @@ mod tests {
                 .and_then(|v| v.as_str()),
             Some("run_command")
         );
+    }
+
+    /// `Call.edited_paths` is carried on `sessions/read`, `sessions/fold`, `turn/read`, and
+    /// `hook/read` only from protocol 29 (`CALL_EDITED_PATHS`).
+    #[test]
+    fn call_edited_paths_is_gated_to_protocol_29() {
+        let events_payload = serde_json::json!({
+            "events": [{
+                "type": "call_began",
+                "at": 100,
+                "call": {
+                    "id": "c1",
+                    "tool": "apply_patch",
+                    "input": "*** Begin Patch\n*** Update File: src/lib.rs\n*** End Patch",
+                    "group": "files-edit",
+                    "edited_paths": ["src/lib.rs"]
+                }
+            }]
+        });
+        for method in [
+            crate::method::SESSIONS_READ,
+            crate::method::SESSIONS_FOLD,
+            crate::method::TURN_READ,
+        ] {
+            assert_eq!(check_said(29, method, &events_payload), Ok(()), "{method}");
+            assert!(
+                check_said(28, method, &events_payload).is_err(),
+                "{method} must reject edited_paths on protocol 28"
+            );
+            let mut stripped = events_payload.clone();
+            said_in(28, method, &mut stripped);
+            assert_eq!(check_said(28, method, &stripped), Ok(()), "{method}");
+            assert!(
+                stripped.pointer("/events/0/call/edited_paths").is_none(),
+                "{method}"
+            );
+            assert_eq!(
+                stripped
+                    .pointer("/events/0/call/tool")
+                    .and_then(|v| v.as_str()),
+                Some("apply_patch")
+            );
+        }
+        let hook_payload = serde_json::json!({
+            "moment": {
+                "event": "before_call",
+                "external_id": "s1",
+                "call": {
+                    "id": "c2",
+                    "tool": "write_to_file",
+                    "input": {"TargetFile": "/tmp/a.rs"},
+                    "group": "files-edit",
+                    "edited_paths": ["/tmp/a.rs"]
+                }
+            }
+        });
+        assert_eq!(
+            check_said(29, crate::method::HOOK_READ, &hook_payload),
+            Ok(())
+        );
+        assert!(check_said(28, crate::method::HOOK_READ, &hook_payload).is_err());
+        let mut stripped = hook_payload.clone();
+        said_in(28, crate::method::HOOK_READ, &mut stripped);
+        assert_eq!(check_said(28, crate::method::HOOK_READ, &stripped), Ok(()));
+        assert!(stripped.pointer("/moment/call/edited_paths").is_none());
     }
 
     /// `start` carries `bare.tools` and `initialize` carries `harness.bare_tools` only from

@@ -277,9 +277,7 @@ pub fn classify(line: &str, code: Option<&str>, status: Option<u16>) -> Outcome 
         (Word::Limited, Word::Limited.layer(), line)
     } else if model_missing {
         (Word::ModelMissing, Word::ModelMissing.layer(), line)
-    } else if has(UNAVAILABLE)
-        || (lower.contains("unknown provider") && lower.contains("model"))
-    {
+    } else if has(UNAVAILABLE) || (lower.contains("unknown provider") && lower.contains("model")) {
         (Word::Unavailable, Word::Unavailable.layer(), line)
     } else if let Some(cut) = unreachable_lower(&lower)
         .or_else(|| code_lower.as_deref().and_then(unreachable_lower))

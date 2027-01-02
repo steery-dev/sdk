@@ -1,6 +1,6 @@
 //! One JSON object per line, both ways (PROTOCOL.md §2).
 
-use serde_json::Value;
+use serde::Serialize;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
 /// The longest line either side reads. A longer one is skipped whole and said.
@@ -50,8 +50,9 @@ pub(crate) async fn next<R: AsyncBufRead + Unpin>(
 }
 
 /// `message` as one line.
-pub(crate) fn encode(message: &Value) -> Vec<u8> {
-    // A `Value` always serializes: its map keys are strings.
+pub(crate) fn encode<T: Serialize>(message: &T) -> Vec<u8> {
+    // Every caller passes a `Value` or a JSON-RPC envelope of `&str` and `Value`: its map keys
+    // are strings, so serialization always succeeds.
     let mut line = serde_json::to_vec(message).unwrap_or_default();
     line.push(b'\n');
     line
